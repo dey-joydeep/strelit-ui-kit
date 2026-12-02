@@ -604,6 +604,124 @@ describe('Runtime layout tree manipulation', function () {
     expect(layout.maximisedStack).toBeUndefined();
   });
 
+  it('contains maximised stacks inside non-body containers and restores scroll, overflow, and siblings on minimise', function () {
+    const nonBodyContainer = document.createElement('div');
+    nonBodyContainer.style.overflow = 'auto';
+    nonBodyContainer.scrollLeft = 18;
+    nonBodyContainer.scrollTop = 42;
+    document.body.appendChild(nonBodyContainer);
+    const nonBodyLayout = new StrelitLayout(nonBodyContainer);
+    nonBodyLayout.registerComponentFactoryFunction(
+      'testComponent',
+      () => undefined,
+    );
+
+    try {
+      nonBodyLayout.loadLayout({
+        root: {
+          type: 'row',
+          content: [
+            {
+              type: 'stack',
+              id: 'first',
+              content: [{ type: 'component', componentType: 'testComponent' }],
+            },
+            {
+              type: 'stack',
+              id: 'second',
+              content: [{ type: 'component', componentType: 'testComponent' }],
+            },
+          ],
+        },
+      });
+
+      const rootRow = nonBodyLayout.rootItem!;
+      const [first] = rootRow.contentItems as Stack[];
+      const groundElement = nonBodyLayout.groundItem!.element;
+
+      first.maximise();
+      expect(first.element.classList.contains('lm_maximised')).toBe(true);
+      expect(groundElement.firstElementChild).toBe(first.element);
+      expect(rootRow.element.style.display).toBe('none');
+      expect(groundElement.style.overflow).toBe('hidden');
+      expect(nonBodyContainer.style.overflow).toBe('hidden');
+      expect(nonBodyContainer.scrollLeft).toBe(0);
+      expect(nonBodyContainer.scrollTop).toBe(0);
+
+      first.minimise();
+      expect(first.element.classList.contains('lm_maximised')).toBe(false);
+      expect(rootRow.element.style.display).toBe('');
+      expect(groundElement.style.overflow).toBe('');
+      expect(nonBodyContainer.style.overflow).toBe('auto');
+      expect(nonBodyContainer.scrollLeft).toBe(18);
+      expect(nonBodyContainer.scrollTop).toBe(42);
+    } finally {
+      nonBodyLayout.destroy();
+      nonBodyContainer.remove();
+    }
+  });
+
+  it('restores non-body container containment when a maximised stack is removed or layout is destroyed', function () {
+    const nonBodyContainer = document.createElement('div');
+    nonBodyContainer.style.overflow = 'scroll';
+    nonBodyContainer.scrollLeft = 12;
+    nonBodyContainer.scrollTop = 24;
+    document.body.appendChild(nonBodyContainer);
+    const nonBodyLayout = new StrelitLayout(nonBodyContainer);
+    nonBodyLayout.registerComponentFactoryFunction(
+      'testComponent',
+      () => undefined,
+    );
+
+    try {
+      nonBodyLayout.loadLayout({
+        root: {
+          type: 'row',
+          content: [
+            {
+              type: 'stack',
+              id: 'first',
+              content: [{ type: 'component', componentType: 'testComponent' }],
+            },
+            {
+              type: 'stack',
+              id: 'second',
+              content: [{ type: 'component', componentType: 'testComponent' }],
+            },
+          ],
+        },
+      });
+
+      const rootRow = nonBodyLayout.rootItem!;
+      const [first, second] = rootRow.contentItems as Stack[];
+      const groundElement = nonBodyLayout.groundItem!.element;
+
+      first.maximise();
+      expect(rootRow.element.style.display).toBe('none');
+      expect(nonBodyContainer.style.overflow).toBe('hidden');
+
+      first.remove();
+      expect(nonBodyLayout.maximisedStack).toBeUndefined();
+      expect(rootRow.element.style.display).toBe('');
+      expect(groundElement.style.overflow).toBe('');
+      expect(nonBodyContainer.style.overflow).toBe('scroll');
+      expect(nonBodyContainer.scrollLeft).toBe(12);
+      expect(nonBodyContainer.scrollTop).toBe(24);
+
+      second.maximise();
+      expect(nonBodyContainer.style.overflow).toBe('hidden');
+      nonBodyLayout.destroy();
+      expect(nonBodyContainer.style.overflow).toBe('scroll');
+      expect(nonBodyContainer.scrollLeft).toBe(12);
+      expect(nonBodyContainer.scrollTop).toBe(24);
+    } finally {
+      if (!nonBodyLayout.isDestroyed) {
+        nonBodyLayout.destroy();
+      }
+      nonBodyContainer.remove();
+    }
+  });
+
   it('finds nested stacks in tree order before descending into later siblings', function () {
     layout.loadLayout({
       root: {

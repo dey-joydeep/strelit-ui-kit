@@ -1013,9 +1013,14 @@ export class Stack extends ComponentParentableItem {
         const dimension = this._header.leftRightSided
           ? WidthOrHeightPropertyName.width
           : WidthOrHeightPropertyName.height;
-        content[dimension] -=
-          this.layoutManager.layoutConfig.dimensions.headerHeight;
+        content[dimension] = Math.max(
+          0,
+          content[dimension] -
+            this.layoutManager.layoutConfig.dimensions.headerHeight,
+        );
       }
+      content.width = Math.max(0, content.width);
+      content.height = Math.max(0, content.height);
       this._childElementContainer.style.width = numberToPixels(content.width);
       this._childElementContainer.style.height = numberToPixels(content.height);
       for (const contentItem of this.contentItems) {
