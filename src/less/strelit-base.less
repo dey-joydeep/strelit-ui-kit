@@ -115,6 +115,8 @@
   .lm_tabs {
     position: absolute;
     display: flex;
+    overflow-x: clip;
+    overflow-y: visible;
   }
 
   // Single Tab container. A single Tab is set for each pane, a group of Tabs are contained in ".lm_header"
@@ -127,6 +129,7 @@
     padding-right: 25px;
     position: relative;
     touch-action: none;
+    min-width: 0;
 
     i {
       width: @width6;
@@ -148,6 +151,8 @@
       display: inline-block;
       overflow: hidden;
       text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 100%;
     }
 
     // Close Tab Icon
@@ -228,7 +233,7 @@
       .lm_tabs {
         transform-origin: left top;
         top: 0;
-        width: 1000px; /*hack*/
+        width: max-content;
       }
 
       .lm_controls {

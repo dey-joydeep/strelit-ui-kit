@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ComponentContainer,
   StrelitLayout,
@@ -116,5 +116,76 @@ describe('Content item titles and dynamic updates', function () {
     });
 
     expect(stateChangedCount).toBeGreaterThan(0);
+  });
+
+  it('recalculates header tab sizes when a component title changes dynamically', function () {
+    const containers: ComponentContainer[] = [];
+    layout.registerComponentFactoryFunction(
+      'capturingComponent',
+      (container: ComponentContainer) => {
+        containers.push(container);
+      },
+    );
+
+    layout.loadLayout({
+      settings: { tabOverlapAllowance: 0, tabControlOffset: 10 },
+      root: {
+        type: 'stack',
+        activeItemIndex: 1,
+        content: [
+          {
+            type: 'component',
+            componentType: 'capturingComponent',
+            componentState: 'first',
+            title: 'Tab 1',
+          },
+          {
+            type: 'component',
+            componentType: 'capturingComponent',
+            componentState: 'second',
+            title: 'Tab 2',
+          },
+        ],
+      },
+    });
+
+    const stack = layout.rootItem as Stack;
+    const header = stack.header;
+    const tabs = header.tabs;
+    for (const tab of tabs) {
+      tab.element.style.marginRight = '0px';
+    }
+    vi.spyOn(header.element, 'offsetWidth', 'get').mockReturnValue(200);
+    vi.spyOn(
+      header.controlsContainerElement,
+      'offsetWidth',
+      'get',
+    ).mockReturnValue(40);
+
+    let secondTabWidth = 60;
+    vi.spyOn(tabs[0].element, 'offsetWidth', 'get').mockReturnValue(60);
+    vi.spyOn(tabs[1].element, 'offsetWidth', 'get').mockImplementation(
+      () => secondTabWidth,
+    );
+
+    header.updateTabSizes();
+    expect(tabs[0].element.parentElement).toBe(header.tabsContainerElement);
+    expect(tabs[1].element.parentElement).toBe(header.tabsContainerElement);
+
+    const updateSpy = vi.spyOn(header, 'updateTabSizes');
+    secondTabWidth = 110;
+    containers[1].setTitle('Very Long Updated Component Title');
+
+    expect(updateSpy).toHaveBeenCalled();
+    expect(tabs[0].element.parentElement).not.toBe(header.tabsContainerElement);
+    expect(tabs[1].element.parentElement).toBe(header.tabsContainerElement);
+
+    updateSpy.mockClear();
+    secondTabWidth = 50;
+    containers[1].setTitle('Short');
+
+    expect(updateSpy).toHaveBeenCalled();
+    expect(tabs[0].element.parentElement).toBe(header.tabsContainerElement);
+    expect(tabs[1].element.parentElement).toBe(header.tabsContainerElement);
   });
 });

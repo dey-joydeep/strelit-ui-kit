@@ -245,6 +245,7 @@ export class Header extends EventEmitter {
       (x, y, dragListener, item) =>
         this.handleTabInitiatedDragStartEvent(x, y, dragListener, item),
       () => this.processTabDropdownActiveChanged(),
+      () => this.updateTabSizes(),
     );
 
     this._show = settings.show;
@@ -497,7 +498,8 @@ export class Header extends EventEmitter {
    * @internal
    */
   updateTabSizes(): void {
-    if (this._tabsContainer.tabCount > 0) {
+    const activeComponentItem = this._getActiveComponentItemEvent();
+    if (this._tabsContainer.tabCount > 0 && activeComponentItem !== undefined) {
       const headerHeight = this._show
         ? this._layoutManager.layoutConfig.dimensions.headerHeight
         : 0;
@@ -522,10 +524,7 @@ export class Header extends EventEmitter {
           this._tabControlOffset;
       }
 
-      this._tabsContainer.updateTabSizes(
-        availableWidth,
-        this._getActiveComponentItemEvent(),
-      );
+      this._tabsContainer.updateTabSizes(availableWidth, activeComponentItem);
     }
   }
 
