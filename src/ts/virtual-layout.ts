@@ -41,6 +41,24 @@ export type VirtualLayoutUnbindComponentEventHandler = (
 ) => void;
 
 /** @internal */
+function getSubWindowConfigKey(href: string): string | null {
+  const url = new URL(href);
+  const searchKey = url.searchParams.get('strelit-window');
+  if (searchKey !== null) {
+    return searchKey;
+  }
+
+  const hashQueryIndex = url.hash.indexOf('?');
+  if (hashQueryIndex !== -1) {
+    return new URLSearchParams(url.hash.slice(hashQueryIndex + 1)).get(
+      'strelit-window',
+    );
+  }
+
+  return null;
+}
+
+/** @internal */
 let virtualLayoutSubWindowChecked = false;
 /** @internal */
 export function createVirtualLayoutManagerConstructorParameters(
@@ -49,7 +67,7 @@ export function createVirtualLayoutManagerConstructorParameters(
 ): LayoutManagerConstructorParameters {
   const windowConfigKey = virtualLayoutSubWindowChecked
     ? null
-    : new URL(document.location.href).searchParams.get('strelit-window');
+    : getSubWindowConfigKey(document.location.href);
   const isSubWindow = windowConfigKey !== null;
 
   let config: LayoutConfig | undefined;
@@ -112,7 +130,7 @@ export class VirtualLayout extends LayoutManager {
   /**
    * @param container - A Dom HTML element. Defaults to body
    * @param bindComponentEventHandler - Event handler to bind components
-   * @param bindComponentEventHandler - Event handler to unbind components
+   * @param unbindComponentEventHandler - Event handler to unbind components
    * If bindComponentEventHandler is defined, then constructor will be determinate. It will always call the init()
    * function and the init() function will always complete. This means that the bindComponentEventHandler will be called
    * if constructor is for a popout window. Make sure bindComponentEventHandler is ready for events.

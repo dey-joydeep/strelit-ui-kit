@@ -3222,3 +3222,79 @@ describe('popout subwindow container selection', () => {
     }
   });
 });
+
+describe('popout URL generation with hash-based routing', () => {
+  const originalHref = window.location.href;
+  let layout: StrelitLayout | undefined;
+
+  afterEach(() => {
+    layout?.destroy();
+    layout = undefined;
+    window.history.replaceState({}, '', originalHref);
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    {
+      name: 'hash route',
+      path: '/#/dashboard',
+      expectedHash: '#/dashboard',
+      expectedExistingParam: null,
+    },
+    {
+      name: 'hash route with query params',
+      path: '/#/route?tab=1',
+      expectedHash: '#/route?tab=1',
+      expectedExistingParam: null,
+    },
+    {
+      name: 'search params combined with hash route query params',
+      path: '/?existing=1#/route?tab=1',
+      expectedHash: '#/route?tab=1',
+      expectedExistingParam: '1',
+    },
+  ])(
+    'preserves $name when generating popout URLs',
+    ({ path, expectedHash, expectedExistingParam }) => {
+      window.history.replaceState({}, '', path);
+      const openWindow = vi.spyOn(window, 'open').mockReturnValue(null);
+
+      layout = new StrelitLayout(document.body);
+      layout.registerComponentFactoryFunction('testComponent', (container) => {
+        container.element.textContent = 'test';
+      });
+      layout.loadLayout({
+        root: {
+          type: 'stack',
+          content: [
+            {
+              type: 'component',
+              id: 'hashPopoutComponent',
+              componentType: 'testComponent',
+            },
+          ],
+        },
+        settings: {
+          blockedPopoutsThrowError: false,
+        },
+      });
+
+      const item = layout.findFirstComponentItemById(
+        'hashPopoutComponent',
+      ) as ComponentItem;
+      item.popout();
+
+      expect(openWindow).toHaveBeenCalledOnce();
+      const [popoutUrl] = openWindow.mock.calls[0];
+      expect(typeof popoutUrl).toBe('string');
+
+      const parsed = new URL(popoutUrl as string);
+      expect(parsed.searchParams.get('strelit-window')).toMatch(
+        /^strelit-window-config-[0-9a-f]{32}$/,
+      );
+      expect(parsed.searchParams.get('existing')).toBe(expectedExistingParam);
+      expect(parsed.hash).toBe(expectedHash);
+    },
+  );
+});
