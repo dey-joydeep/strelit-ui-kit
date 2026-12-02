@@ -1413,7 +1413,7 @@ export abstract class LayoutManager extends EventEmitter {
           minSizeUnit: config.minSizeUnit,
           id: config.id,
           maximised: config.maximised,
-          isClosable: config.isClosable,
+          isClosable: true,
           activeItemIndex: 0,
           header: undefined,
           popInParentIds: config.popInParentIds,
