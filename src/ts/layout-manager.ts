@@ -122,7 +122,7 @@ interface BodyContainerStyleOwnership {
 
 interface MaximisedInlinePropertySnapshot {
   readonly element: HTMLElement;
-  readonly property: 'display' | 'overflow';
+  readonly property: 'visibility' | 'pointer-events' | 'overflow';
   readonly value: string;
   readonly priority: string;
 }
@@ -1314,13 +1314,6 @@ export abstract class LayoutManager extends EventEmitter {
         throw new UnexpectedUndefinedError('LMUS18881');
       } else {
         this._groundItem.setSize(this._width, this._height);
-
-        if (this._maximisedStack) {
-          setElementWidth(this._maximisedStack.element, this._width);
-          setElementHeight(this._maximisedStack.element, this._height);
-          this._maximisedStack.updateSize(false);
-        }
-
         this.adjustColumnsResponsive();
       }
     }
@@ -2388,13 +2381,13 @@ export abstract class LayoutManager extends EventEmitter {
         } else {
           stack.parent.element.appendChild(stack.element);
         }
-        this.restoreMaximisedContainment();
-        this.updateRootSize(true);
         this._maximisedStack = undefined;
         stack.off(
           'beforeItemDestroyed',
           this._maximisedStackBeforeDestroyedListener,
         );
+        this.restoreMaximisedContainment();
+        this.updateRootSize(true);
         stack.emit('minimised');
         this.emit('stateChanged');
       }
@@ -2410,7 +2403,7 @@ export abstract class LayoutManager extends EventEmitter {
     const styleSnapshots: MaximisedInlinePropertySnapshot[] = [];
     const captureAndSet = (
       element: HTMLElement,
-      property: 'display' | 'overflow',
+      property: 'visibility' | 'pointer-events' | 'overflow',
       nextValue: string,
     ) => {
       styleSnapshots.push({
@@ -2419,13 +2412,14 @@ export abstract class LayoutManager extends EventEmitter {
         value: element.style.getPropertyValue(property),
         priority: element.style.getPropertyPriority(property),
       });
-      element.style.setProperty(property, nextValue);
+      element.style.setProperty(property, nextValue, 'important');
     };
 
     captureAndSet(this._groundItem.element, 'overflow', 'hidden');
     for (const child of Array.from(this._groundItem.element.children)) {
       if (child instanceof HTMLElement && child !== stack.element) {
-        captureAndSet(child, 'display', 'none');
+        captureAndSet(child, 'visibility', 'hidden');
+        captureAndSet(child, 'pointer-events', 'none');
       }
     }
 

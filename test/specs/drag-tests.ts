@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ComponentContainer,
   ComponentItem,
+  Side,
   StrelitLayout,
   LayoutConfig,
 } from '../../src';
@@ -899,6 +900,98 @@ describe('drag source', function () {
       'second',
     ]);
   });
+
+  it.each([
+    {
+      headerPosition: Side.top,
+      dragProxyWidth: 100,
+      dragProxyHeight: 10,
+      expectedWidth: 100,
+      expectedHeight: 0,
+    },
+    {
+      headerPosition: Side.left,
+      dragProxyWidth: 10,
+      dragProxyHeight: 100,
+      expectedWidth: 0,
+      expectedHeight: 100,
+    },
+  ])(
+    'clamps DragProxy content dimensions to 0 when smaller than headerHeight ($headerPosition)',
+    ({
+      headerPosition,
+      dragProxyWidth,
+      dragProxyHeight,
+      expectedWidth,
+      expectedHeight,
+    }) => {
+      layout.destroy();
+      layout = TestTools.createLayout({
+        dimensions: {
+          headerHeight: 20,
+          dragProxyWidth,
+          dragProxyHeight,
+        },
+        root: {
+          type: 'stack',
+          header: { show: headerPosition },
+          content: [
+            {
+              type: 'component',
+              id: 'clamped-proxy',
+              componentType: TestTools.TEST_COMPONENT_NAME,
+            },
+          ],
+        },
+      });
+
+      const item = layout.findFirstComponentItemById('clamped-proxy');
+      if (item === undefined) {
+        throw new Error('Expected a component item');
+      }
+
+      item.tab.element.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          clientX: 0,
+          clientY: 0,
+          isPrimary: true,
+          pointerId: 51,
+          pointerType: 'touch',
+        }),
+      );
+      document.dispatchEvent(
+        new PointerEvent('pointermove', {
+          bubbles: true,
+          clientX: 25,
+          clientY: 25,
+          pointerId: 51,
+          pointerType: 'touch',
+        }),
+      );
+
+      try {
+        const dragProxyElement = TestTools.getDragProxy();
+        expect(dragProxyElement).not.toBeNull();
+        const proxyContent = dragProxyElement?.querySelector(
+          '.lm_content',
+        ) as HTMLElement | null;
+        expect(proxyContent).not.toBeNull();
+        expect(proxyContent?.style.width).toBe(`${expectedWidth}px`);
+        expect(proxyContent?.style.height).toBe(`${expectedHeight}px`);
+        expect(item.container.width).toBe(expectedWidth);
+        expect(item.container.height).toBe(expectedHeight);
+      } finally {
+        document.dispatchEvent(
+          new PointerEvent('pointercancel', {
+            bubbles: true,
+            pointerId: 51,
+            pointerType: 'touch',
+          }),
+        );
+      }
+    },
+  );
 
   function doComponentDragTest(): void {
     let dragProxy = TestTools.getDragProxy();
