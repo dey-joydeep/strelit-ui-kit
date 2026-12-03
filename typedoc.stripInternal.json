@@ -1,5 +1,6 @@
 {
   "tsconfig": "./tsconfig.module.strip.json",
+  "plugin": ["./scripts/typedoc-minimatch-compat.js"],
   "entryPoints": ["./src/index.ts"],
   "excludeInternal": true,
   "out": ".generated-docs/strip",

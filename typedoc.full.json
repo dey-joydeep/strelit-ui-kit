@@ -1,5 +1,6 @@
 {
   "tsconfig": "./tsconfig.module.full.json",
+  "plugin": ["./scripts/typedoc-minimatch-compat.js"],
   "entryPoints": ["./src"],
   "entryPointStrategy": "expand",
   "out": ".generated-docs/full",
