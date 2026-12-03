@@ -26,11 +26,17 @@ export type TabsContainerComponentItemDragStartEvent = (
 ) => void;
 /** @internal */
 export type TabsContainerDropdownActiveChangedEvent = (this: void) => void;
+/** @internal */
+export type TabsContainerTitleChangedEvent = (this: void) => void;
 
 /** @internal */
 export class TabsContainer {
   // There is one tab per ComponentItem in stack.  However they may not be ordered the same
   private readonly _tabs: Tab[] = [];
+  private readonly _titleChangedListeners = new Map<
+    ComponentItem,
+    () => void
+  >();
 
   private readonly _dropdownElement: HTMLElement;
   private readonly _element: HTMLElement;
@@ -63,6 +69,7 @@ export class TabsContainer {
     private readonly _componentFocusEvent: TabsContainerComponentItemFocusEvent,
     private readonly _componentDragStartEvent: TabsContainerComponentItemDragStartEvent,
     private readonly _dropdownActiveChangedEvent: TabsContainerDropdownActiveChangedEvent,
+    private readonly _titleChangedEvent: TabsContainerTitleChangedEvent = () => {},
   ) {
     this._element = document.createElement('section');
     this._element.classList.add(DomConstants.ClassName.Tabs);
@@ -73,6 +80,10 @@ export class TabsContainer {
   }
 
   destroy(): void {
+    for (const [componentItem, listener] of this._titleChangedListeners) {
+      componentItem.off('titleChanged', listener);
+    }
+    this._titleChangedListeners.clear();
     for (const tab of this._tabs) {
       tab.destroy();
     }
@@ -99,6 +110,9 @@ export class TabsContainer {
       (x, y, dragListener, item) =>
         this.handleTabDragStartEvent(x, y, dragListener, item),
     );
+    const titleChangedListener = () => this.handleTabTitleChangedEvent();
+    componentItem.on('titleChanged', titleChangedListener);
+    this._titleChangedListeners.set(componentItem, titleChangedListener);
 
     if (index === undefined) {
       index = this._tabs.length;
@@ -119,6 +133,12 @@ export class TabsContainer {
     // componentItem cannot be ActiveComponentItem
     for (let i = 0; i < this._tabs.length; i++) {
       if (this._tabs[i].componentItem === componentItem) {
+        const titleChangedListener =
+          this._titleChangedListeners.get(componentItem);
+        if (titleChangedListener !== undefined) {
+          componentItem.off('titleChanged', titleChangedListener);
+          this._titleChangedListeners.delete(componentItem);
+        }
         const tab = this._tabs[i];
         tab.destroy();
         this._tabs.splice(i, 1);
@@ -171,6 +191,8 @@ export class TabsContainer {
     availableWidth: number,
     activeComponentItem: ComponentItem | undefined,
   ): void {
+    // Clear maxWidth before measuring so natural tab widths are used for overflow calculation.
+    this._element.style.maxWidth = '';
     let dropDownActive = false;
     const success = this.tryUpdateTabSizes(
       dropDownActive,
@@ -186,6 +208,10 @@ export class TabsContainer {
         activeComponentItem,
       );
     }
+
+    this._element.style.maxWidth = Number.isFinite(availableWidth)
+      ? numberToPixels(Math.max(0, availableWidth))
+      : '';
 
     if (dropDownActive !== this._dropdownActive) {
       this._dropdownActive = dropDownActive;
@@ -384,5 +410,9 @@ export class TabsContainer {
     componentItem: ComponentItem,
   ) {
     this._componentDragStartEvent(x, y, dragListener, componentItem);
+  }
+
+  private handleTabTitleChangedEvent() {
+    this._titleChangedEvent();
   }
 }
