@@ -20,7 +20,12 @@ import { AssertError, UnexpectedNullError } from '../errors/internal-error';
 import { LayoutManager } from '../layout-manager';
 import { DomConstants } from '../utils/dom-constants';
 import { reportSecondaryCleanupError } from '../utils/error-reporting';
-import { AreaLinkedRect, ItemType, SizeUnit } from '../utils/types';
+import {
+  AreaLinkedRect,
+  ItemType,
+  SizeUnit,
+  WidthAndHeight,
+} from '../utils/types';
 import {
   getElementWidthAndHeight,
   setElementHeight,
@@ -450,16 +455,22 @@ export class GroundItem extends ComponentParentableItem {
     if (width === undefined || height === undefined) {
       this.updateSize(false);
     } else {
-      setElementWidth(this.element, width);
-      setElementHeight(this.element, height);
+      this.layoutManager.beginVirtualSizedContainerAdding();
+      try {
+        setElementWidth(this.element, width);
+        setElementHeight(this.element, height);
 
-      // GroundItem can be empty
-      if (this.contentItems.length > 0) {
-        setElementWidth(this.contentItems[0].element, width);
-        setElementHeight(this.contentItems[0].element, height);
+        // GroundItem can be empty
+        if (this.contentItems.length > 0) {
+          setElementWidth(this.contentItems[0].element, width);
+          setElementHeight(this.contentItems[0].element, height);
+        }
+
+        this.updateContentItemsSize(false);
+        this.syncMaximisedStackSize(width, height, false);
+      } finally {
+        this.layoutManager.endVirtualSizedContainerAdding();
       }
-
-      this.updateContentItemsSize(false);
     }
   }
 
@@ -470,8 +481,9 @@ export class GroundItem extends ComponentParentableItem {
   override updateSize(force: boolean): void {
     this.layoutManager.beginVirtualSizedContainerAdding();
     try {
-      this.updateNodeSize();
+      const { width, height } = this.updateNodeSize();
       this.updateContentItemsSize(force);
+      this.syncMaximisedStackSize(width, height, force);
     } finally {
       this.layoutManager.endVirtualSizedContainerAdding();
     }
@@ -643,19 +655,37 @@ export class GroundItem extends ComponentParentableItem {
     this.layoutManager.setFocusedComponentItem(item, suppressFocusEvent);
   }
 
-  private updateNodeSize(): void {
-    const { width, height } = getElementWidthAndHeight(this._containerElement);
+  private syncMaximisedStackSize(
+    width: number,
+    height: number,
+    force: boolean,
+  ): void {
+    const maximisedStack = this.layoutManager.maximisedStack;
+    if (
+      maximisedStack !== undefined &&
+      maximisedStack !== this.contentItems[0]
+    ) {
+      setElementWidth(maximisedStack.element, width);
+      setElementHeight(maximisedStack.element, height);
+      maximisedStack.updateSize(force);
+    }
+  }
 
-    setElementWidth(this.element, width);
-    setElementHeight(this.element, height);
+  private updateNodeSize(): WidthAndHeight {
+    const size = getElementWidthAndHeight(this._containerElement);
+
+    setElementWidth(this.element, size.width);
+    setElementHeight(this.element, size.height);
 
     /*
      * GroundItem can be empty
      */
     if (this.contentItems.length > 0) {
-      setElementWidth(this.contentItems[0].element, width);
-      setElementHeight(this.contentItems[0].element, height);
+      setElementWidth(this.contentItems[0].element, size.width);
+      setElementHeight(this.contentItems[0].element, size.height);
     }
+
+    return size;
   }
 
   private deepGetAllContentItems(

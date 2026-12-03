@@ -391,8 +391,8 @@ export class DragProxy extends EventEmitter {
         : dimensions.headerHeight;
     this._element.style.width = numberToPixels(width);
     this._element.style.height = numberToPixels(height);
-    width -= this._sided ? headerHeight : 0;
-    height -= !this._sided ? headerHeight : 0;
+    width = Math.max(0, width - (this._sided ? headerHeight : 0));
+    height = Math.max(0, height - (!this._sided ? headerHeight : 0));
     this._proxyContainerElement.style.width = numberToPixels(width);
     this._proxyContainerElement.style.height = numberToPixels(height);
     this._componentItem.enterDragMode(width, height);

@@ -120,6 +120,22 @@ interface BodyContainerStyleOwnership {
   readonly snapshots: readonly InlineStyleSnapshot[];
 }
 
+interface MaximisedInlinePropertySnapshot {
+  readonly element: HTMLElement;
+  readonly property: 'visibility' | 'pointer-events' | 'overflow';
+  readonly value: string;
+  readonly priority: string;
+}
+
+interface MaximisedContainmentState {
+  readonly styleSnapshots: readonly MaximisedInlinePropertySnapshot[];
+  readonly containerScroll?: {
+    readonly element: HTMLElement;
+    readonly scrollLeft: number;
+    readonly scrollTop: number;
+  };
+}
+
 const bodyContainerStyleOwnership = new WeakMap<
   Document,
   BodyContainerStyleOwnership
@@ -366,6 +382,8 @@ export abstract class LayoutManager extends EventEmitter {
   /** @internal */
   private _maximisedStack: Stack | undefined;
   /** @internal */
+  private _maximisedContainmentState: MaximisedContainmentState | undefined;
+  /** @internal */
   private readonly _maximisePlaceholder =
     createLayoutManagerMaximisePlaceElement(document);
   /** @internal */
@@ -591,6 +609,7 @@ export abstract class LayoutManager extends EventEmitter {
 
     attempt(() => this._resizeObserver.disconnect());
     attempt(() => this._eventHub.destroy());
+    attempt(() => this.restoreMaximisedContainment());
     attempt(() => this.restoreBodyContainerStyles());
 
     if (hasError) {
@@ -1295,13 +1314,6 @@ export abstract class LayoutManager extends EventEmitter {
         throw new UnexpectedUndefinedError('LMUS18881');
       } else {
         this._groundItem.setSize(this._width, this._height);
-
-        if (this._maximisedStack) {
-          setElementWidth(this._maximisedStack.element, this._width);
-          setElementHeight(this._maximisedStack.element, this._height);
-          this._maximisedStack.updateSize(false);
-        }
-
         this.adjustColumnsResponsive();
       }
     }
@@ -2198,6 +2210,7 @@ export abstract class LayoutManager extends EventEmitter {
         this._maximisedStackBeforeDestroyedListener,
       );
       this._maximisedStack = undefined;
+      this.restoreMaximisedContainment();
     }
   }
 
@@ -2336,6 +2349,7 @@ export abstract class LayoutManager extends EventEmitter {
       throw new UnexpectedUndefinedError('LMMXI19993');
     } else {
       this._groundItem.element.prepend(stack.element);
+      this.applyMaximisedContainment(stack);
       const { width, height } = getElementWidthAndHeight(
         this._containerElement,
       );
@@ -2367,15 +2381,89 @@ export abstract class LayoutManager extends EventEmitter {
         } else {
           stack.parent.element.appendChild(stack.element);
         }
-        this.updateRootSize(true);
         this._maximisedStack = undefined;
         stack.off(
           'beforeItemDestroyed',
           this._maximisedStackBeforeDestroyedListener,
         );
+        this.restoreMaximisedContainment();
+        this.updateRootSize(true);
         stack.emit('minimised');
         this.emit('stateChanged');
       }
+    }
+  }
+
+  private applyMaximisedContainment(stack: Stack): void {
+    this.restoreMaximisedContainment();
+    if (this._groundItem === undefined) {
+      return;
+    }
+
+    const styleSnapshots: MaximisedInlinePropertySnapshot[] = [];
+    const captureAndSet = (
+      element: HTMLElement,
+      property: 'visibility' | 'pointer-events' | 'overflow',
+      nextValue: string,
+    ) => {
+      styleSnapshots.push({
+        element,
+        property,
+        value: element.style.getPropertyValue(property),
+        priority: element.style.getPropertyPriority(property),
+      });
+      element.style.setProperty(property, nextValue, 'important');
+    };
+
+    captureAndSet(this._groundItem.element, 'overflow', 'hidden');
+    for (const child of Array.from(this._groundItem.element.children)) {
+      if (child instanceof HTMLElement && child !== stack.element) {
+        captureAndSet(child, 'visibility', 'hidden');
+        captureAndSet(child, 'pointer-events', 'none');
+      }
+    }
+
+    let containerScroll: MaximisedContainmentState['containerScroll'];
+    if (this._containerElement !== document.body) {
+      containerScroll = {
+        element: this._containerElement,
+        scrollLeft: this._containerElement.scrollLeft,
+        scrollTop: this._containerElement.scrollTop,
+      };
+      captureAndSet(this._containerElement, 'overflow', 'hidden');
+      this._containerElement.scrollLeft = 0;
+      this._containerElement.scrollTop = 0;
+    }
+
+    this._maximisedContainmentState = {
+      styleSnapshots,
+      containerScroll,
+    };
+  }
+
+  private restoreMaximisedContainment(): void {
+    const state = this._maximisedContainmentState;
+    if (state === undefined) {
+      return;
+    }
+    this._maximisedContainmentState = undefined;
+
+    for (const snapshot of state.styleSnapshots) {
+      if (snapshot.value === '') {
+        snapshot.element.style.removeProperty(snapshot.property);
+      } else {
+        snapshot.element.style.setProperty(
+          snapshot.property,
+          snapshot.value,
+          snapshot.priority,
+        );
+      }
+    }
+
+    if (state.containerScroll !== undefined) {
+      state.containerScroll.element.scrollLeft =
+        state.containerScroll.scrollLeft;
+      state.containerScroll.element.scrollTop = state.containerScroll.scrollTop;
     }
   }
 
