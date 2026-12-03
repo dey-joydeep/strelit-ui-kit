@@ -159,12 +159,9 @@ export class ComponentItem extends ContentItem {
       }
       this._tab.reorderEnabled = config.reorderEnabled;
     }
-    if (this.parent !== null && this.parent.isStack) {
-      (
-        this.parent as unknown as {
-          header: { updateClosability(): void };
-        }
-      ).header.updateClosability();
+    const parent = this.parent;
+    if (parent !== null && ContentItem.isStack(parent)) {
+      parent.header.updateClosability();
     }
   }
 

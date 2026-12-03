@@ -547,10 +547,7 @@ export class Header extends EventEmitter {
     dragListener: DragListener,
     componentItem: ComponentItem,
   ) {
-    const reorderEnabled =
-      componentItem.reorderEnabled ??
-      this._layoutManager.layoutConfig.settings.reorderEnabled;
-    if (!reorderEnabled) {
+    if (!componentItem.reorderEnabled) {
       dragListener.cancelDrag();
     } else if (this._componentDragStartEvent === undefined) {
       throw new UnexpectedUndefinedError('HHTDSE22294');

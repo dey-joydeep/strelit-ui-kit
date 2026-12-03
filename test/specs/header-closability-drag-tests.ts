@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ComponentItem, LayoutConfig, Stack, StrelitLayout } from '../../src';
 import TestTools from './test-tools';
 
@@ -43,6 +43,7 @@ describe('header closability and draggability decoupling', () => {
   afterEach(() => {
     layout?.destroy();
     layout = undefined;
+    vi.restoreAllMocks();
   });
 
   it('allows dragging a single non-closable component when reorderEnabled is true', () => {
@@ -331,5 +332,148 @@ describe('header closability and draggability decoupling', () => {
 
     expect(stackClose?.style.display).toBe('none');
     expect(item.tab.closeElement?.style.display).toBe('none');
+  });
+
+  it('updates stack header close button visibility when replaceComponent flips isClosable false -> true', () => {
+    layout = TestTools.createLayout({
+      root: {
+        type: 'stack',
+        content: [
+          {
+            type: 'component',
+            componentType: TestTools.TEST_COMPONENT_NAME,
+            isClosable: false,
+          },
+          {
+            type: 'component',
+            componentType: TestTools.TEST_COMPONENT_NAME,
+            isClosable: false,
+          },
+        ],
+      },
+    });
+
+    const stack = layout.rootItem as Stack;
+    const first = stack.contentItems[0] as ComponentItem;
+    const second = stack.contentItems[1] as ComponentItem;
+    const stackClose =
+      stack.header.controlsContainerElement.querySelector<HTMLElement>(
+        '.lm_close',
+      );
+    expect(stackClose?.style.display).toBe('none');
+
+    // Flipping one tab keeps stack close hidden because the sibling is still non-closable.
+    first.container.replaceComponent({
+      type: 'component',
+      componentType: TestTools.TEST_COMPONENT_NAME,
+      isClosable: true,
+    });
+    expect(first.tab.closeElement?.style.display).toBe('');
+    expect(second.tab.closeElement?.style.display).toBe('none');
+    expect(stackClose?.style.display).toBe('none');
+
+    // Flipping the remaining non-closable tab makes the stack close button visible again.
+    second.container.replaceComponent({
+      type: 'component',
+      componentType: TestTools.TEST_COMPONENT_NAME,
+      isClosable: true,
+    });
+    expect(second.tab.closeElement?.style.display).toBe('');
+    expect(stackClose?.style.display).toBe('');
+  });
+
+  it('allows popping out an isClosable: false component via the header popout button', () => {
+    const mockWindow = {
+      closed: false,
+      close: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      document: {
+        createElement: () => document.createElement('div'),
+        body: document.createElement('body'),
+        head: document.createElement('head'),
+        write: vi.fn(),
+        close: vi.fn(),
+      },
+      location: { href: '' },
+    } as unknown as Window;
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(mockWindow);
+
+    layout = TestTools.createLayout({
+      root: {
+        type: 'stack',
+        content: [
+          {
+            type: 'component',
+            id: 'non-closable-popout',
+            componentType: TestTools.TEST_COMPONENT_NAME,
+            isClosable: false,
+            title: 'Non-Closable Popout',
+          },
+        ],
+      },
+    });
+
+    const stack = layout.rootItem as Stack;
+    const popoutButton =
+      stack.header.controlsContainerElement.querySelector<HTMLElement>(
+        '.lm_popout',
+      );
+    expect(popoutButton).not.toBeNull();
+    expect(popoutButton?.style.display).toBe('');
+
+    popoutButton?.click();
+
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    expect(layout.openPopouts).toHaveLength(1);
+    expect(layout.openPopouts[0].toConfig().root).toMatchObject({
+      type: 'stack',
+      content: [
+        expect.objectContaining({
+          id: 'non-closable-popout',
+          isClosable: false,
+        }),
+      ],
+    });
+  });
+
+  it('closes a closable tab on middle-click (auxclick) even when header.close is false', () => {
+    layout = TestTools.createLayout({
+      header: {
+        close: false,
+      },
+      root: {
+        type: 'stack',
+        content: [
+          {
+            type: 'component',
+            componentType: TestTools.TEST_COMPONENT_NAME,
+            isClosable: true,
+            title: 'Closable Tab',
+          },
+          {
+            type: 'component',
+            componentType: TestTools.TEST_COMPONENT_NAME,
+            isClosable: false,
+            title: 'Locked Tab',
+          },
+        ],
+      },
+    });
+
+    const stack = layout.rootItem as Stack;
+    const closableTab = stack.header.tabs[0];
+    const lockedTab = stack.header.tabs[1];
+
+    lockedTab.element.dispatchEvent(
+      new MouseEvent('auxclick', { bubbles: true, button: 1 }),
+    );
+    expect(stack.contentItems).toHaveLength(2);
+
+    closableTab.element.dispatchEvent(
+      new MouseEvent('auxclick', { bubbles: true, button: 1 }),
+    );
+    expect(stack.contentItems).toHaveLength(1);
+    expect((stack.contentItems[0] as ComponentItem).title).toBe('Locked Tab');
   });
 });
