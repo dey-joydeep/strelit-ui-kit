@@ -243,7 +243,7 @@ export class Stack extends ComponentParentableItem {
       layoutManager,
       this,
       headerSettings,
-      config.isClosable && close !== false,
+      config.isClosable,
       {
         getActiveComponentItem: () => this.getActiveComponentItem(),
         close: () => this.handleHeaderCloseEvent(),
