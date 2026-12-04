@@ -21,6 +21,7 @@
   --strelit-surface-bg: linear-gradient(@color0, @color1);
   --strelit-content-bg: @color7;
   --strelit-header-bg: linear-gradient(to bottom, @color3, @color0);
+  --strelit-header-side-bg: linear-gradient(to right, @color3, @color0);
   --strelit-header-selected-bg: @color5;
   --strelit-header-maximised-bg: @color0;
   --strelit-tab-bg: linear-gradient(to bottom, @color2, @color3);
@@ -147,7 +148,7 @@
   &.lm_right {
     .lm_header {
       background: var(
-        --strelit-header-bg,
+        --strelit-header-side-bg,
         linear-gradient(to right, @color3, @color0)
       );
     }

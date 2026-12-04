@@ -113,7 +113,10 @@ describe('CSS custom properties and containment', () => {
 
       if (themePath.endsWith('strelit-soda-theme.less')) {
         expect(css).toMatch(
-          /\.lm_stack\.lm_left\s+\.lm_header[\s\S]*?var\(--strelit-header-bg,/u,
+          /--strelit-header-side-bg:\s*linear-gradient\(to right,/u,
+        );
+        expect(css).toMatch(
+          /\.lm_stack\.lm_left\s+\.lm_header[\s\S]*?var\(--strelit-header-side-bg,\s*linear-gradient\(to right,/u,
         );
       }
     }
