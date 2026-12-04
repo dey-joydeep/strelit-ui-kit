@@ -1,57 +1,87 @@
 @use '../strelit-base.scss';
 @use 'strelit-icons' as icons;
 
+:where(:root) {
+  --strelit-surface-bg: var(--color-layout-base-bkgd, #000000);
+  --strelit-content-bg: var(--color-layout-single-pane-content-bkgd, #222222);
+  --strelit-popin-border-color: var(
+    --color-layout-popin-icon-border-fore,
+    #eeeeee
+  );
+  --strelit-tab-active-bg: var(
+    --color-layout-single-pane-content-bkgd,
+    #222222
+  );
+  --strelit-tab-active-color: var(--color-layout-active-tab-fore, #dddddd);
+  --strelit-drop-target-outline-color: var(
+    --color-layout-drop-target-indicator-outline-fore,
+    #cccccc
+  );
+  --strelit-splitter-hover-bg: var(
+    --color-layout-splitter-dragging-bkgd,
+    #444444
+  );
+  --strelit-tab-color: var(--color-layout-single-tab-container-fore, #999999);
+  --strelit-tab-bg: var(--color-layout-single-tab-container-bkgd, #111111);
+  --strelit-header-selected-bg: var(
+    --color-layout-selected-header-bkgd,
+    #452500
+  );
+  --strelit-transition-border-color: var(
+    --color-layout-transition-indicator-border-fore,
+    #555555
+  );
+  --strelit-icon-color: var(--color-layout-drop-down-arrow-fore, #ffffff);
+  --strelit-tab-focused-bg: var(--color-layout-focused-tab-bkgd, #354be3);
+  --strelit-drag-proxy-shadow: 2px 2px 4px rgba(0, 0, 0, 0.9);
+  --strelit-drop-target-shadow: inset 0 0 30px
+    var(--color-layout-base-bkgd, #000000);
+  --strelit-drop-target-inner-bg: var(--color-layout-base-bkgd, #000000);
+  --strelit-splitter-bg: var(--color-layout-base-bkgd, #000000);
+  --strelit-header-maximised-bg: var(--color-layout-base-bkgd, #000000);
+  --strelit-transition-bg: var(--color-layout-base-bkgd, #000000);
+  --strelit-popin-bg: var(--color-layout-drop-down-arrow-fore, #ffffff);
+}
+
 // Color variables (appears count calculates by raw css)
-$baseBkgdColor: var(
-  --strelit-surface-bg,
-  var(--color-layout-base-bkgd, #000000)
-); // Appears 7 times
+$baseBkgdColor: var(--strelit-surface-bg, #000000); // Appears 7 times
 $singlePaneContentBkgdColor: var(
   --strelit-content-bg,
-  var(--color-layout-single-pane-content-bkgd, #222222)
+  #222222
 ); // Appears 3 times
 $popinIconBorderForeColor: var(
   --strelit-popin-border-color,
-  var(--color-layout-popin-icon-border-fore, #eeeeee)
+  #eeeeee
 ); // Appears 2 times
 $activeTabForeColor: var(
   --strelit-tab-active-color,
-  var(--color-layout-active-tab-fore, #dddddd)
+  #dddddd
 ); // Appears 2 times
 
 $dropTargetIndicatorOutlineForeColor: var(
   --strelit-drop-target-outline-color,
-  var(--color-layout-drop-target-indicator-outline-fore, #cccccc)
+  #cccccc
 ); // Appears 1 time
 $splitterDraggingBkgdColor: var(
   --strelit-splitter-hover-bg,
-  var(--color-layout-splitter-dragging-bkgd, #444444)
+  #444444
 ); // Appears 1 time
 $singleTabContainerForeColor: var(
   --strelit-tab-color,
-  var(--color-layout-single-tab-container-fore, #999999)
+  #999999
 ); // Appears 1 time
-$singleTablContainerBkgdColor: var(
-  --strelit-tab-bg,
-  var(--color-layout-single-tab-container-bkgd, #111111)
-); // Appears 1 time
+$singleTablContainerBkgdColor: var(--strelit-tab-bg, #111111); // Appears 1 time
 $selectedHeaderBkgdColor: var(
   --strelit-header-selected-bg,
-  var(--color-layout-selected-header-bkgd, #452500)
+  #452500
 ); // Appears 1 time
 $transitionIndicatorBorderForeColor: var(
   --strelit-transition-border-color,
-  var(--color-layout-transition-indicator-border-fore, #555555)
+  #555555
 ); // Appears 1 time
-$dropDownArrowForeColor: var(
-  --strelit-icon-color,
-  var(--color-layout-drop-down-arrow-fore, #ffffff)
-); // Appears 2 time
+$dropDownArrowForeColor: var(--strelit-icon-color, #ffffff); // Appears 2 time
 
-$focusedTabBkgdColor: var(
-  --strelit-tab-focused-bg,
-  var(--color-layout-focused-tab-bkgd, #354be3)
-); // Appears 1 time
+$focusedTabBkgdColor: var(--strelit-tab-focused-bg, #354be3); // Appears 1 time
 
 // ".lm_dragging" is applied to BODY tag during Drag and is also directly applied to the root of the object being dragged
 

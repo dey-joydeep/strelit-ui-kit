@@ -7,23 +7,16 @@ import autoprefixer from 'autoprefixer';
 import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
 
-interface LessCompiler {
+const less = createRequire(import.meta.url)('less') as {
   render: (
     input: string,
-    options?: { filename?: string },
+    opts?: { filename?: string },
   ) => Promise<{ css: string }>;
-}
+};
 
-const require = createRequire(import.meta.url);
-const less = require('less') as LessCompiler;
-
-const THEME_FILES = [
-  'light',
-  'dark',
-  'borderless-dark',
-  'soda',
-  'translucent',
-].map((name) => `src/less/themes/strelit-${name}-theme.less`);
+const THEME_FILES = 'light dark borderless-dark soda translucent'
+  .split(' ')
+  .map((name) => `src/less/themes/strelit-${name}-theme.less`);
 
 const REQUIRED_LM_CLASSES =
   '.lm_root .lm_item .lm_content .lm_header .lm_tab .lm_splitter .lm_stack .lm_dragProxy .lm_dropTargetIndicator .lm_maximised .lm_popin'.split(
@@ -123,6 +116,9 @@ describe('CSS custom properties and containment', () => {
     expect(extractTokens(scssBase)).toEqual(lessTokens);
     expect(scssBase).toMatch(/\.lm_item\s*\{\s*contain:\s*style;/u);
     expect(scssBase).toMatch(/\.lm_content\s*\{[^}]*contain:\s*layout style;/u);
+    expect(scssVarTheme).toMatch(
+      /:where\(:root\)\s*\{[\s\S]*--strelit-surface-bg:\s*var\(--color-layout-/u,
+    );
     for (const token of REQUIRED_VAR_THEME_TOKENS) {
       expect(scssVarTheme).toContain(token);
     }
