@@ -1,11 +1,21 @@
 // @vitest-environment node
 
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import autoprefixer from 'autoprefixer';
-import less from 'less';
 import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
+
+interface LessCompiler {
+  render: (
+    input: string,
+    options?: { filename?: string },
+  ) => Promise<{ css: string }>;
+}
+
+const require = createRequire(import.meta.url);
+const less = require('less') as LessCompiler;
 
 const THEME_FILES = [
   'src/less/themes/strelit-light-theme.less',
