@@ -53,7 +53,6 @@ test('applies CSS containment, supports runtime --strelit-* overrides and fallba
     s.setProperty('--strelit-splitter-bg', 'rgb(78, 90, 102)');
     s.setProperty('--strelit-icon-color', 'rgb(255, 0, 128)');
     s.setProperty('--strelit-tab-font-size', '15px');
-    s.setProperty('--strelit-header-height', '26px');
     s.setProperty('--strelit-z-header', '11');
     s.setProperty('--strelit-z-splitter', '12');
     s.setProperty('--strelit-z-tabdropdown', '15');
@@ -65,7 +64,7 @@ test('applies CSS containment, supports runtime --strelit-* overrides and fallba
   expect(overridden.splitterBg).toBe('rgb(78, 90, 102)');
   expect(overridden.headerZ).toBe('11');
   expect(overridden.splitterZ).toBe('12');
-  expect(overridden.dropdownTop).toBe('26px');
+  expect(overridden.dropdownTop).toBe('20px');
   expect(overridden.dropdownZ).toBe('15');
   expect(overridden.iconColor).toBe('rgb(255, 0, 128)');
   expect(overridden.popoutColor).toBe('rgb(255, 0, 128)');
@@ -77,7 +76,6 @@ test('applies CSS containment, supports runtime --strelit-* overrides and fallba
     const s = document.documentElement.style;
     for (const prop of [
       '--strelit-tab-bg',
-      '--strelit-header-height',
       '--strelit-z-header',
       '--strelit-z-splitter',
       '--strelit-z-tabdropdown',

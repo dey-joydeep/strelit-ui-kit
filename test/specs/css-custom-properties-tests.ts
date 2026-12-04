@@ -29,7 +29,7 @@ const REQUIRED_VAR_THEME_TOKENS = (
   '--strelit-tab-color --strelit-tab-bg --strelit-header-selected-bg ' +
   '--strelit-transition-border-color --strelit-icon-color --strelit-tab-focused-bg ' +
   '--strelit-drag-proxy-shadow --strelit-drop-target-shadow --strelit-drop-target-inner-bg ' +
-  '--strelit-splitter-bg --strelit-splitter-hover-opacity --strelit-header-height ' +
+  '--strelit-splitter-bg --strelit-splitter-hover-opacity --strelit-tab-active-bg ' +
   '--strelit-tab-font-family --strelit-tab-font-size --strelit-close-tab-size ' +
   '--strelit-header-maximised-bg --strelit-transition-bg --strelit-popin-bg'
 ).split(' ');
@@ -48,7 +48,6 @@ describe('CSS custom properties and containment', () => {
     expect(result.warnings()).toHaveLength(0);
     for (const expected of [
       ':where(:root)',
-      '--strelit-header-height: 20px;',
       '--strelit-z-header: 1;',
       '--strelit-z-splitter: 2;',
       '--strelit-z-tabdropdown: 5;',
@@ -76,7 +75,6 @@ describe('CSS custom properties and containment', () => {
         '--strelit-icon-color:',
         '--strelit-surface-bg:',
         '--strelit-content-bg:',
-        '--strelit-header-height:',
         '--strelit-splitter-bg:',
         '--strelit-splitter-hover-bg:',
         'var(--strelit-icon-color,',
@@ -117,7 +115,10 @@ describe('CSS custom properties and containment', () => {
     expect(scssBase).toMatch(/\.lm_item\s*\{\s*contain:\s*style;/u);
     expect(scssBase).toMatch(/\.lm_content\s*\{[^}]*contain:\s*layout style;/u);
     expect(scssVarTheme).toMatch(
-      /:where\(:root\)\s*\{[\s\S]*--strelit-surface-bg:\s*var\(--color-layout-/u,
+      /:where\(:root\)\s*\{[\s\S]*--strelit-surface-bg:\s*initial;/u,
+    );
+    expect(scssVarTheme).toMatch(
+      /var\(\s*--strelit-surface-bg,\s*var\(--color-layout-base-bkgd,\s*#000000\)\s*\)/u,
     );
     for (const token of REQUIRED_VAR_THEME_TOKENS) {
       expect(scssVarTheme).toContain(token);

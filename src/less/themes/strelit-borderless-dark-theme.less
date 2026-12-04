@@ -17,7 +17,6 @@
 @color11: #354be3; // Appears 1 time
 
 :where(:root) {
-  --strelit-header-height: 20px;
   --strelit-tab-font-family: Arial, sans-serif;
   --strelit-tab-font-size: 12px;
   --strelit-close-tab-size: 11px;
@@ -93,7 +92,7 @@
 
 // Pane Header (container of Tabs for each pane)
 .lm_header {
-  height: var(--strelit-header-height, 20px);
+  height: 20px;
 
   // Single Tab container. A single Tab is set for each pane, a group of Tabs are contained in ".lm_header"
   .lm_tab {
