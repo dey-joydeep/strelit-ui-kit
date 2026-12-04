@@ -6,31 +6,33 @@ test('applies CSS containment, supports runtime --strelit-* overrides and fallba
   await page.goto('/');
   await expect(page.locator('.lm_strelit.lm_root.lm_item')).toBeVisible();
 
-  const defaults = await page.evaluate(() => {
-    const item = document.querySelector('.lm_item');
-    const content = document.querySelector('.lm_content');
-    const inactiveTab = document.querySelector('.lm_tab:not(.lm_active)');
-    const splitter = document.querySelector('.lm_splitter');
-    const header = document.querySelector('.lm_header');
-    const closeTab = document.querySelector('.lm_close_tab');
-    const dropdownList = document.querySelector('.lm_tabdropdown_list');
-    const contentRect = content?.getBoundingClientRect();
-    return {
-      itemContain: item ? getComputedStyle(item).contain : '',
-      contentContain: content ? getComputedStyle(content).contain : '',
-      tabBg: inactiveTab ? getComputedStyle(inactiveTab).backgroundColor : '',
-      tabFontSize: inactiveTab ? getComputedStyle(inactiveTab).fontSize : '',
-      splitterBg: splitter ? getComputedStyle(splitter).backgroundColor : '',
-      headerZ: header ? getComputedStyle(header).zIndex : '',
-      splitterZ: splitter ? getComputedStyle(splitter).zIndex : '',
-      dropdownTop: dropdownList ? getComputedStyle(dropdownList).top : '',
-      dropdownZ: dropdownList ? getComputedStyle(dropdownList).zIndex : '',
-      iconColor: closeTab ? getComputedStyle(closeTab).backgroundColor : '',
-      contentWidth: contentRect?.width ?? 0,
-      contentHeight: contentRect?.height ?? 0,
-    };
-  });
+  const readSnapshot = () =>
+    page.evaluate(() => {
+      const style = (selector: string) => {
+        const el = document.querySelector(selector);
+        return el ? getComputedStyle(el) : undefined;
+      };
+      const contentRect = document
+        .querySelector('.lm_content')
+        ?.getBoundingClientRect();
+      return {
+        itemContain: style('.lm_item')?.contain ?? '',
+        contentContain: style('.lm_content')?.contain ?? '',
+        tabBg: style('.lm_tab:not(.lm_active)')?.backgroundColor ?? '',
+        tabFontSize: style('.lm_tab:not(.lm_active)')?.fontSize ?? '',
+        splitterBg: style('.lm_splitter')?.backgroundColor ?? '',
+        headerZ: style('.lm_header')?.zIndex ?? '',
+        splitterZ: style('.lm_splitter')?.zIndex ?? '',
+        dropdownTop: style('.lm_tabdropdown_list')?.top ?? '',
+        dropdownZ: style('.lm_tabdropdown_list')?.zIndex ?? '',
+        iconColor: style('.lm_close_tab')?.backgroundColor ?? '',
+        popoutColor: style('.lm_controls .lm_popout')?.backgroundColor ?? '',
+        contentWidth: contentRect?.width ?? 0,
+        contentHeight: contentRect?.height ?? 0,
+      };
+    });
 
+  const defaults = await readSnapshot();
   expect(defaults.itemContain).toContain('style');
   expect(defaults.contentContain).toContain('layout');
   expect(defaults.contentContain).toContain('style');
@@ -46,43 +48,18 @@ test('applies CSS containment, supports runtime --strelit-* overrides and fallba
   expect(defaults.contentHeight).toBeGreaterThan(50);
 
   await page.evaluate(() => {
-    const root = document.documentElement;
-    root.style.setProperty('--strelit-tab-bg', 'rgb(12, 34, 56)');
-    root.style.setProperty('--strelit-splitter-bg', 'rgb(78, 90, 102)');
-    root.style.setProperty('--strelit-icon-color', 'rgb(255, 0, 128)');
-    root.style.setProperty('--strelit-tab-font-size', '15px');
-    root.style.setProperty('--strelit-header-height', '26px');
-    root.style.setProperty('--strelit-z-header', '11');
-    root.style.setProperty('--strelit-z-splitter', '12');
-    root.style.setProperty('--strelit-z-tabdropdown', '15');
+    const s = document.documentElement.style;
+    s.setProperty('--strelit-tab-bg', 'rgb(12, 34, 56)');
+    s.setProperty('--strelit-splitter-bg', 'rgb(78, 90, 102)');
+    s.setProperty('--strelit-icon-color', 'rgb(255, 0, 128)');
+    s.setProperty('--strelit-tab-font-size', '15px');
+    s.setProperty('--strelit-header-height', '26px');
+    s.setProperty('--strelit-z-header', '11');
+    s.setProperty('--strelit-z-splitter', '12');
+    s.setProperty('--strelit-z-tabdropdown', '15');
   });
 
-  const overridden = await page.evaluate(() => {
-    const content = document.querySelector('.lm_content');
-    const inactiveTab = document.querySelector('.lm_tab:not(.lm_active)');
-    const splitter = document.querySelector('.lm_splitter');
-    const header = document.querySelector('.lm_header');
-    const closeTab = document.querySelector('.lm_close_tab');
-    const popoutIcon = document.querySelector('.lm_controls .lm_popout');
-    const dropdownList = document.querySelector('.lm_tabdropdown_list');
-    const contentRect = content?.getBoundingClientRect();
-    return {
-      tabBg: inactiveTab ? getComputedStyle(inactiveTab).backgroundColor : '',
-      tabFontSize: inactiveTab ? getComputedStyle(inactiveTab).fontSize : '',
-      splitterBg: splitter ? getComputedStyle(splitter).backgroundColor : '',
-      headerZ: header ? getComputedStyle(header).zIndex : '',
-      splitterZ: splitter ? getComputedStyle(splitter).zIndex : '',
-      dropdownTop: dropdownList ? getComputedStyle(dropdownList).top : '',
-      dropdownZ: dropdownList ? getComputedStyle(dropdownList).zIndex : '',
-      iconColor: closeTab ? getComputedStyle(closeTab).backgroundColor : '',
-      popoutColor: popoutIcon
-        ? getComputedStyle(popoutIcon).backgroundColor
-        : '',
-      contentWidth: contentRect?.width ?? 0,
-      contentHeight: contentRect?.height ?? 0,
-    };
-  });
-
+  const overridden = await readSnapshot();
   expect(overridden.tabBg).toBe('rgb(12, 34, 56)');
   expect(overridden.tabFontSize).toBe('15px');
   expect(overridden.splitterBg).toBe('rgb(78, 90, 102)');
@@ -97,27 +74,20 @@ test('applies CSS containment, supports runtime --strelit-* overrides and fallba
 
   // Removing overrides or setting an invalid value falls back safely
   await page.evaluate(() => {
-    const root = document.documentElement;
-    root.style.removeProperty('--strelit-tab-bg');
-    root.style.setProperty('--strelit-icon-color', 'not-a-valid-color');
-    root.style.removeProperty('--strelit-header-height');
-    root.style.removeProperty('--strelit-z-header');
-    root.style.removeProperty('--strelit-z-splitter');
-    root.style.removeProperty('--strelit-z-tabdropdown');
+    const s = document.documentElement.style;
+    for (const prop of [
+      '--strelit-tab-bg',
+      '--strelit-header-height',
+      '--strelit-z-header',
+      '--strelit-z-splitter',
+      '--strelit-z-tabdropdown',
+    ]) {
+      s.removeProperty(prop);
+    }
+    s.setProperty('--strelit-icon-color', 'not-a-valid-color');
   });
 
-  const restored = await page.evaluate(() => {
-    const inactiveTab = document.querySelector('.lm_tab:not(.lm_active)');
-    const closeTab = document.querySelector('.lm_close_tab');
-    const dropdownList = document.querySelector('.lm_tabdropdown_list');
-    return {
-      tabBg: inactiveTab ? getComputedStyle(inactiveTab).backgroundColor : '',
-      iconColor: closeTab ? getComputedStyle(closeTab).backgroundColor : '',
-      dropdownTop: dropdownList ? getComputedStyle(dropdownList).top : '',
-      dropdownZ: dropdownList ? getComputedStyle(dropdownList).zIndex : '',
-    };
-  });
-
+  const restored = await readSnapshot();
   expect(restored.tabBg).toBe('rgb(250, 250, 250)');
   expect(restored.iconColor).not.toBe('rgb(255, 0, 128)');
   expect(restored.dropdownTop).toBe('20px');
