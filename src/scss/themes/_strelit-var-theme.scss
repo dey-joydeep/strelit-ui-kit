@@ -2,52 +2,55 @@
 @use 'strelit-icons' as icons;
 
 // Color variables (appears count calculates by raw css)
-$baseBkgdColor: var(--color-layout-base-bkgd, #000000); // Appears 7 times
+$baseBkgdColor: var(
+  --strelit-surface-bg,
+  var(--color-layout-base-bkgd, #000000)
+); // Appears 7 times
 $singlePaneContentBkgdColor: var(
-  --color-layout-single-pane-content-bkgd,
-  #222222
+  --strelit-content-bg,
+  var(--color-layout-single-pane-content-bkgd, #222222)
 ); // Appears 3 times
 $popinIconBorderForeColor: var(
-  --color-layout-popin-icon-border-fore,
-  #eeeeee
+  --strelit-popin-border-color,
+  var(--color-layout-popin-icon-border-fore, #eeeeee)
 ); // Appears 2 times
 $activeTabForeColor: var(
-  --color-layout-active-tab-fore,
-  #dddddd
+  --strelit-tab-active-color,
+  var(--color-layout-active-tab-fore, #dddddd)
 ); // Appears 2 times
 
 $dropTargetIndicatorOutlineForeColor: var(
-  --color-layout-drop-target-indicator-outline-fore,
-  #cccccc
+  --strelit-drop-target-outline-color,
+  var(--color-layout-drop-target-indicator-outline-fore, #cccccc)
 ); // Appears 1 time
 $splitterDraggingBkgdColor: var(
-  --color-layout-splitter-dragging-bkgd,
-  #444444
+  --strelit-splitter-hover-bg,
+  var(--color-layout-splitter-dragging-bkgd, #444444)
 ); // Appears 1 time
 $singleTabContainerForeColor: var(
-  --color-layout-single-tab-container-fore,
-  #999999
+  --strelit-tab-color,
+  var(--color-layout-single-tab-container-fore, #999999)
 ); // Appears 1 time
 $singleTablContainerBkgdColor: var(
-  --color-layout-single-tab-container-bkgd,
-  #111111
+  --strelit-tab-bg,
+  var(--color-layout-single-tab-container-bkgd, #111111)
 ); // Appears 1 time
 $selectedHeaderBkgdColor: var(
-  --color-layout-selected-header-bkgd,
-  #452500
+  --strelit-header-selected-bg,
+  var(--color-layout-selected-header-bkgd, #452500)
 ); // Appears 1 time
 $transitionIndicatorBorderForeColor: var(
-  --color-layout-transition-indicator-border-fore,
-  #555555
+  --strelit-transition-border-color,
+  var(--color-layout-transition-indicator-border-fore, #555555)
 ); // Appears 1 time
 $dropDownArrowForeColor: var(
-  --color-layout-drop-down-arrow-fore,
-  #ffffff
+  --strelit-icon-color,
+  var(--color-layout-drop-down-arrow-fore, #ffffff)
 ); // Appears 2 time
 
 $focusedTabBkgdColor: var(
-  --color-layout-focused-tab-bkgd,
-  #354be3
+  --strelit-tab-focused-bg,
+  var(--color-layout-focused-tab-bkgd, #354be3)
 ); // Appears 1 time
 
 // ".lm_dragging" is applied to BODY tag during Drag and is also directly applied to the root of the object being dragged
@@ -91,13 +94,13 @@ $focusedTabBkgdColor: var(
   &:hover, // When hovered by mouse...
     &.lm_dragging {
     background: $splitterDraggingBkgdColor;
-    opacity: 1;
+    opacity: var(--strelit-splitter-hover-opacity, 1);
   }
 }
 
 // Pane Header (container of Tabs for each pane)
 .lm_header {
-  height: 20px;
+  height: var(--strelit-header-height, 20px);
   user-select: none;
 
   .lm_controls {
@@ -109,7 +112,7 @@ $focusedTabBkgdColor: var(
 
   // Single Tab container. A single Tab is set for each pane, a group of Tabs are contained in ".lm_header"
   .lm_tab {
-    font-size: 12px;
+    font-size: var(--strelit-tab-font-size, 12px);
     color: $singleTabContainerForeColor;
     background: $singleTablContainerBkgdColor;
     margin-right: 2px;
@@ -118,11 +121,11 @@ $focusedTabBkgdColor: var(
 
     // Close Tab Icon
     .lm_close_tab {
-      width: 11px;
-      height: 11px;
+      width: var(--strelit-close-tab-size, 11px);
+      height: var(--strelit-close-tab-size, 11px);
       @include icons.strelit-icon-mask(
         icons.$strelit-icon-close,
-        $singleTabContainerForeColor
+        var(--strelit-icon-color, $singleTabContainerForeColor)
       );
       background-position: center center;
       background-repeat: no-repeat;
