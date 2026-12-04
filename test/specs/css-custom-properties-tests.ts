@@ -2,7 +2,9 @@
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import autoprefixer from 'autoprefixer';
 import less from 'less';
+import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
 
 const THEME_FILES = [
@@ -13,49 +15,111 @@ const THEME_FILES = [
   'src/less/themes/strelit-translucent-theme.less',
 ] as const;
 
+const REQUIRED_LM_CLASSES = [
+  '.lm_root',
+  '.lm_item',
+  '.lm_content',
+  '.lm_header',
+  '.lm_tab',
+  '.lm_splitter',
+  '.lm_stack',
+  '.lm_dragProxy',
+  '.lm_dropTargetIndicator',
+  '.lm_maximised',
+  '.lm_popin',
+] as const;
+
+const REQUIRED_VAR_THEME_TOKENS = [
+  '--strelit-surface-bg',
+  '--strelit-content-bg',
+  '--strelit-popin-border-color',
+  '--strelit-tab-active-color',
+  '--strelit-drop-target-outline-color',
+  '--strelit-splitter-hover-bg',
+  '--strelit-tab-color',
+  '--strelit-tab-bg',
+  '--strelit-header-selected-bg',
+  '--strelit-transition-border-color',
+  '--strelit-icon-color',
+  '--strelit-tab-focused-bg',
+  '--strelit-drag-proxy-shadow',
+  '--strelit-drop-target-shadow',
+  '--strelit-drop-target-inner-bg',
+  '--strelit-splitter-bg',
+  '--strelit-splitter-hover-opacity',
+  '--strelit-header-height',
+  '--strelit-tab-font-family',
+  '--strelit-tab-font-size',
+  '--strelit-close-tab-size',
+  '--strelit-header-maximised-bg',
+  '--strelit-transition-bg',
+  '--strelit-popin-bg',
+] as const;
+
+async function compileWithPostcss(relativePath: string) {
+  const fullPath = resolve(relativePath);
+  const source = readFileSync(fullPath, 'utf8');
+  const lessOutput = await less.render(source, { filename: fullPath });
+  const prefixed = await postcss([autoprefixer]).process(lessOutput.css, {
+    from: fullPath,
+  });
+  return {
+    css: prefixed.css,
+    warnings: prefixed.warnings(),
+  };
+}
+
 describe('CSS custom properties and containment', () => {
-  it('compiles strelit-base.less with --strelit-* tokens and safe CSS containment', async () => {
-    const basePath = resolve('src/less/strelit-base.less');
-    const source = readFileSync(basePath, 'utf8');
-    const output = await less.render(source, { filename: basePath });
-
-    expect(output.css).toContain(':where(:root)');
-    expect(output.css).toContain('--strelit-header-height: 20px;');
-    expect(output.css).toContain('--strelit-z-header: 1;');
-    expect(output.css).toContain('--strelit-z-splitter: 2;');
-    expect(output.css).toContain('--strelit-z-tabdropdown: 5;');
-    expect(output.css).toContain('--strelit-z-maximised: 40;');
-    expect(output.css).toContain('--strelit-z-popin: 9999;');
-    expect(output.css).toContain('--strelit-icon-color: #ffffff;');
-
-    expect(output.css).toMatch(/\.lm_item\s*\{[^}]*contain:\s*style;/u);
-    expect(output.css).toMatch(
-      /\.lm_content\s*\{[^}]*contain:\s*layout style;/u,
+  it('compiles strelit-base.less via Less + PostCSS with --strelit-* tokens, containment, and .lm_* classes', async () => {
+    const { css, warnings } = await compileWithPostcss(
+      'src/less/strelit-base.less',
     );
-    expect(output.css).not.toMatch(/contain:\s*(?:size|strict)\b/u);
-    expect(output.css).not.toContain('content-visibility: auto');
+
+    expect(warnings).toHaveLength(0);
+    expect(css).toContain(':where(:root)');
+    expect(css).toContain('--strelit-header-height: 20px;');
+    expect(css).toContain('--strelit-z-header: 1;');
+    expect(css).toContain('--strelit-z-splitter: 2;');
+    expect(css).toContain('--strelit-z-tabdropdown: 5;');
+    expect(css).toContain('--strelit-z-maximised: 40;');
+    expect(css).toContain('--strelit-z-popin: 9999;');
+    expect(css).toContain('--strelit-icon-color: #ffffff;');
+
+    for (const className of REQUIRED_LM_CLASSES) {
+      expect(css).toContain(className);
+    }
+
+    expect(css).toMatch(/\.lm_item\s*\{[^}]*contain:\s*style;/u);
+    expect(css).toMatch(/\.lm_content\s*\{[^}]*contain:\s*layout style;/u);
+    expect(css).not.toMatch(/contain:\s*(?:size|strict)\b/u);
+    expect(css).not.toContain('content-visibility: auto');
   });
 
-  it('compiles all 5 themes with --strelit-* tokens and concrete fallbacks', async () => {
+  it('compiles all 5 themes via Less + PostCSS with --strelit-* tokens and concrete fallbacks', async () => {
     for (const themePath of THEME_FILES) {
-      const fullPath = resolve(themePath);
-      const source = readFileSync(fullPath, 'utf8');
-      const output = await less.render(source, { filename: fullPath });
+      const { css, warnings } = await compileWithPostcss(themePath);
 
-      expect(output.css).toContain(':where(:root)');
-      expect(output.css).toContain('--strelit-icon-color:');
-      expect(output.css).toContain('--strelit-surface-bg:');
-      expect(output.css).toContain('--strelit-content-bg:');
-      expect(output.css).toContain('--strelit-header-height:');
-      expect(output.css).toContain('--strelit-splitter-bg:');
-      expect(output.css).toContain('--strelit-splitter-hover-bg:');
-      expect(output.css).toContain('var(--strelit-icon-color,');
-      expect(output.css).toContain('var(--strelit-surface-bg,');
-      expect(output.css).toContain('var(--strelit-content-bg,');
+      expect(warnings).toHaveLength(0);
+      expect(css).toContain(':where(:root)');
+      expect(css).toContain('--strelit-icon-color:');
+      expect(css).toContain('--strelit-surface-bg:');
+      expect(css).toContain('--strelit-content-bg:');
+      expect(css).toContain('--strelit-header-height:');
+      expect(css).toContain('--strelit-splitter-bg:');
+      expect(css).toContain('--strelit-splitter-hover-bg:');
+      expect(css).toContain('var(--strelit-icon-color,');
+      expect(css).toContain('var(--strelit-surface-bg,');
+      expect(css).toContain('var(--strelit-content-bg,');
+
+      if (themePath.endsWith('strelit-soda-theme.less')) {
+        expect(css).toMatch(
+          /\.lm_stack\.lm_left\s+\.lm_header[\s\S]*?var\(--strelit-header-bg,/u,
+        );
+      }
     }
   });
 
-  it('keeps SCSS base and var-theme synchronized with --strelit-* tokens and containment', () => {
+  it('keeps SCSS base and var-theme synchronized with full --strelit-* token coverage and containment', () => {
     const lessBase = readFileSync(
       resolve('src/less/strelit-base.less'),
       'utf8',
@@ -84,10 +148,8 @@ describe('CSS custom properties and containment', () => {
     expect(scssBase).toMatch(/\.lm_item\s*\{\s*contain:\s*style;/u);
     expect(scssBase).toMatch(/\.lm_content\s*\{[^}]*contain:\s*layout style;/u);
 
-    expect(scssVarTheme).toContain('--strelit-surface-bg');
-    expect(scssVarTheme).toContain('--strelit-content-bg');
-    expect(scssVarTheme).toContain('--strelit-icon-color');
-    expect(scssVarTheme).toContain('--strelit-header-height');
-    expect(scssVarTheme).toContain('--strelit-splitter-hover-opacity');
+    for (const token of REQUIRED_VAR_THEME_TOKENS) {
+      expect(scssVarTheme).toContain(token);
+    }
   });
 });
