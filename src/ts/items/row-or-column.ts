@@ -13,6 +13,7 @@ import { Splitter } from '../controls/splitter';
 import { AssertError, UnexpectedNullError } from '../errors/internal-error';
 import { LayoutManager } from '../layout-manager';
 import { DomConstants } from '../utils/dom-constants';
+import { getGeometryBatchScheduler } from '../utils/geometry-batch-scheduler';
 import {
   ComponentType,
   ItemType,
@@ -172,8 +173,10 @@ export class RowOrColumn extends ContentItem {
       }
     };
     if (this._resizeFrame !== undefined) {
-      globalThis.cancelAnimationFrame(this._resizeFrame);
-      this._resizeFrame = undefined;
+      attempt(() => {
+        getGeometryBatchScheduler(this.layoutManager).cancel(this);
+        this._resizeFrame = undefined;
+      });
     }
     const remainingSplitters: Splitter[] = [];
     for (const splitter of this._splitter) {
@@ -189,8 +192,10 @@ export class RowOrColumn extends ContentItem {
     this._splitter.length = 0;
     this._splitter.push(...remainingSplitters);
     if (this._resizeFrame !== undefined) {
-      globalThis.cancelAnimationFrame(this._resizeFrame);
-      this._resizeFrame = undefined;
+      attempt(() => {
+        getGeometryBatchScheduler(this.layoutManager).cancel(this);
+        this._resizeFrame = undefined;
+      });
     }
     attempt(() => super.destroy());
     if (hasError) {
@@ -438,6 +443,10 @@ export class RowOrColumn extends ContentItem {
    * Called whenever the dimensions of this item or one of its parents change
    */
   override updateSize(force: boolean): void {
+    if (this._resizeFrame !== undefined) {
+      getGeometryBatchScheduler(this.layoutManager).cancel(this);
+      this._resizeFrame = undefined;
+    }
     this.layoutManager.beginVirtualSizedContainerAdding();
     try {
       this.updateNodeSize();
@@ -920,10 +929,9 @@ export class RowOrColumn extends ContentItem {
       items.after.size = (1 - splitterPositionInRange) * totalRelativeSize;
 
       this._splitterPosition = null;
-      if (this._resizeFrame !== undefined) {
-        globalThis.cancelAnimationFrame(this._resizeFrame);
-      }
-      this._resizeFrame = globalThis.requestAnimationFrame(() => {
+      this._resizeFrame = getGeometryBatchScheduler(
+        this.layoutManager,
+      ).schedule(this, () => {
         this._resizeFrame = undefined;
         if (!this._isDestroyed) {
           this.updateSize(false);
