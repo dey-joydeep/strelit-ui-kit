@@ -371,8 +371,27 @@ describe('Layout configuration resolution and defaults', function () {
     ).toBe(false);
   });
 
+  it('defaults virtualizeHiddenTabs to false and round-trips true', function () {
+    const defaultResolved = resolveLayoutConfig({});
+    expect(defaultResolved.settings.virtualizeHiddenTabs).toBe(false);
+    expect(
+      createLayoutConfigFromResolved(defaultResolved).settings
+        ?.virtualizeHiddenTabs,
+    ).toBe(false);
+
+    const enabledResolved = resolveLayoutConfig({
+      settings: { virtualizeHiddenTabs: true },
+    });
+    expect(enabledResolved.settings.virtualizeHiddenTabs).toBe(true);
+    expect(
+      createLayoutConfigFromResolved(enabledResolved).settings
+        ?.virtualizeHiddenTabs,
+    ).toBe(true);
+  });
+
   it.each([
     { settings: { tabControlOffset: 'broken' } },
+    { settings: { virtualizeHiddenTabs: 'true' } },
     { settings: { reorderEnabled: 'false' } },
     { settings: { responsiveMode: 'sometimes' } },
     { dimensions: 'broken' },
