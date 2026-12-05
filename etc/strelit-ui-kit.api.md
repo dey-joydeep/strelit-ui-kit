@@ -75,6 +75,59 @@ export class ClickBubblingEvent extends EventEmitterBubblingEvent {
 }
 
 // @public
+export class ClosedPanelHistory {
+    constructor(options?: ClosedPanelHistoryOptions);
+    attach(layout: StrelitLayout): () => void;
+    get canUndo(): boolean;
+    clear(): void;
+    destroy(): void;
+    record(snapshot: ClosedPanelSnapshot): void;
+    get size(): number;
+    undo(): boolean;
+}
+
+// @public
+export interface ClosedPanelHistoryOptions {
+    readonly maxEntries?: number;
+}
+
+// @public
+export interface ClosedPanelSnapshot {
+    readonly componentState?: SerializableValue;
+    readonly componentType: ComponentType;
+    readonly index?: number;
+    readonly stackId?: string | readonly string[];
+    readonly title: string;
+}
+
+// @public
+export class CommandRegistry {
+    constructor(_options?: CommandRegistryOptions);
+    bindShortcuts(target: Window | Document | HTMLElement, layout?: StrelitLayout): () => void;
+    destroy(): void;
+    execute(id: string, ctx?: WorkspaceCommandContext): boolean | Promise<boolean>;
+    list(): readonly WorkspaceCommand[];
+    register(command: WorkspaceCommand): void;
+    registerDefaultLayoutCommands(layout: StrelitLayout, history?: ClosedPanelHistory): readonly string[];
+    unregister(id: string): boolean;
+}
+
+// @public
+export interface CommandRegistryOptions {
+    readonly isMac?: boolean;
+    readonly onError?: (error: unknown, commandId: string) => void;
+    readonly onShortcut?: (info: CommandShortcutEvent) => void;
+}
+
+// @public
+export interface CommandShortcutEvent {
+    readonly commandId: string;
+    readonly event: KeyboardEvent;
+    readonly handled: boolean;
+    readonly shortcut: string;
+}
+
+// @public
 export class ComponentContainer extends EventEmitter {
     constructor(_nonConstructible: never, ..._args: never[]);
     // Warning: (ae-forgotten-export) The symbol "ComponentContainerEvents" needs to be exported by the entry point index.d.ts
@@ -1005,6 +1058,28 @@ export const enum LayoutManagerLocationSelectorTypeId {
     Root = 7
 }
 
+// @public
+export type LazyPanelLoader<TState extends SerializableValue = SerializableValue, TComponent extends ComponentContainerComponent = ComponentContainerComponent> = (container: ComponentContainer, state: TState | undefined, virtual: boolean) => TComponent | undefined | void | Promise<TComponent | undefined | void>;
+
+// @public
+export class LazyPanelRegistry {
+    constructor(_options?: LazyPanelRegistryOptions);
+    bindToLayout(layout: StrelitLayout): () => void;
+    destroy(): void;
+    get(type: string): PanelDescriptor | undefined;
+    has(type: string): boolean;
+    load(type: string, container: ComponentContainer, state?: SerializableValue, virtual?: boolean): Promise<ComponentContainerComponent | undefined>;
+    register<TState extends SerializableValue = SerializableValue, TComponent extends ComponentContainerComponent = ComponentContainerComponent>(descriptor: PanelDescriptor<TState, TComponent>): void;
+    unregister(type: string): boolean;
+}
+
+// @public
+export interface LazyPanelRegistryOptions {
+    readonly errorMessage?: (error: unknown, type: string) => string;
+    readonly loadingMessage?: string;
+    readonly onError?: (error: unknown, type: string, container: ComponentContainer) => void;
+}
+
 // Warning: (ae-internal-missing-underscore) The name "LeftAndTop" should be prefixed with an underscore because the declaration is marked as @internal
 //
 // @internal (undocumented)
@@ -1037,6 +1112,15 @@ export type MinifiedLayoutConfig = Record<string, unknown>;
 
 // @public
 export function minifyResolvedLayoutConfig(layoutConfig: ResolvedLayoutConfig): MinifiedLayoutConfig;
+
+// @public
+export interface PanelDescriptor<TState extends SerializableValue = SerializableValue, TComponent extends ComponentContainerComponent = ComponentContainerComponent> {
+    readonly loader: LazyPanelLoader<TState, TComponent>;
+    readonly loadingMessage?: string;
+    readonly title?: string;
+    readonly type: string;
+    readonly virtual?: boolean;
+}
 
 // Warning: (ae-internal-missing-underscore) The name "parseSize" should be prefixed with an underscore because the declaration is marked as @internal
 //
@@ -1627,6 +1711,21 @@ export const WidthOrHeightPropertyName: {
 
 // @internal (undocumented)
 export type WidthOrHeightPropertyName = (typeof WidthOrHeightPropertyName)[keyof typeof WidthOrHeightPropertyName];
+
+// @public
+export interface WorkspaceCommand {
+    readonly execute: (context: WorkspaceCommandContext) => boolean | void | Promise<boolean | void>;
+    readonly id: string;
+    readonly shortcut?: string;
+    readonly title?: string;
+    readonly when?: (context: WorkspaceCommandContext) => boolean;
+}
+
+// @public
+export interface WorkspaceCommandContext {
+    readonly event?: KeyboardEvent;
+    readonly layout?: StrelitLayout;
+}
 
 // (No @packageDocumentation comment for this package)
 
