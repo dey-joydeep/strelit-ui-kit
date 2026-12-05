@@ -440,4 +440,40 @@ describe('resolved layout config minifier', function () {
       /limit/i,
     );
   });
+
+  it('defaults omitted virtualizeHiddenTabs on legacy saved layouts including popouts and rejects non-booleans', function () {
+    const resolvedWithPopout = resolveLayoutConfig({
+      openPopouts: [
+        {
+          parentId: 'p1',
+          indexInParent: 0,
+          window: { left: 10, top: 20, width: 300, height: 200 },
+        },
+      ],
+    });
+    const legacy = JSON.parse(JSON.stringify(resolvedWithPopout)) as {
+      settings: Record<string, unknown>;
+      openPopouts: Array<{ settings: Record<string, unknown> }>;
+    };
+    delete legacy.settings.virtualizeHiddenTabs;
+    delete legacy.openPopouts[0].settings.virtualizeHiddenTabs;
+
+    const decoded = unminifyResolvedLayoutConfig(
+      minifyResolvedLayoutConfig(legacy as never),
+    );
+    expect(decoded.settings.virtualizeHiddenTabs).toBe(false);
+    expect(decoded.openPopouts[0].settings.virtualizeHiddenTabs).toBe(false);
+
+    for (const invalidValue of [null, 'true', 123]) {
+      const invalid = JSON.parse(JSON.stringify(resolvedWithPopout)) as {
+        settings: Record<string, unknown>;
+      };
+      invalid.settings.virtualizeHiddenTabs = invalidValue;
+      expect(() =>
+        unminifyResolvedLayoutConfig(
+          minifyResolvedLayoutConfig(invalid as never),
+        ),
+      ).toThrow();
+    }
+  });
 });

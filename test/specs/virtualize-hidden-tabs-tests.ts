@@ -304,4 +304,73 @@ describe('virtualizeHiddenTabs', () => {
     expect(virtualVisibility.get('Tab B')?.at(-1)).toBe(true);
     expect(virtualRectCalls.get('Tab B')).toBeGreaterThan(0);
   });
+
+  it('loads legacy saved ResolvedLayoutConfig lacking virtualizeHiddenTabs as false', () => {
+    const host = createConnectedHost();
+    const layout = new StrelitLayout(host);
+    layouts.push(layout);
+    registerPanelComponent(layout);
+
+    layout.loadLayout(createStackConfig());
+    const legacySaved = JSON.parse(JSON.stringify(layout.saveLayout())) as {
+      settings: Record<string, unknown>;
+    };
+    delete legacySaved.settings.virtualizeHiddenTabs;
+
+    const host2 = createConnectedHost();
+    const layout2 = new StrelitLayout(host2);
+    layouts.push(layout2);
+    registerPanelComponent(layout2);
+    const decodedLegacy = unminifyResolvedLayoutConfig(
+      minifyResolvedLayoutConfig(legacySaved as never),
+    );
+    expect(decodedLegacy.settings.virtualizeHiddenTabs).toBe(false);
+    layout2.loadLayout(createLayoutConfigFromResolved(decodedLegacy));
+
+    expect(layout2.layoutConfig.settings.virtualizeHiddenTabs).toBe(false);
+    const stack2 = layout2.rootItem as Stack;
+    const items2 = stack2.contentItems as ComponentItem[];
+    expect(items2[0].container.element.isConnected).toBe(true);
+    expect(items2[1].container.element.isConnected).toBe(true);
+  });
+
+  it('preserves detached content when unbind throws during close and restores it on activation', () => {
+    const host = createConnectedHost();
+    let shouldThrowOnUnbind = true;
+    const layout = new StrelitLayout(
+      host,
+      (container, itemConfig) => {
+        const state = (itemConfig.componentState ?? {}) as { label?: string };
+        const el = document.createElement('div');
+        el.className = `panel-${state.label ?? 'unknown'}`;
+        el.textContent = `content-${state.label ?? 'unknown'}`;
+        container.element.appendChild(el);
+        return { component: { el }, virtual: false };
+      },
+      () => {
+        if (shouldThrowOnUnbind) {
+          throw new Error('unbind failed');
+        }
+      },
+    );
+    layouts.push(layout);
+
+    layout.loadLayout(createStackConfig(true));
+    const stack = layout.rootItem as Stack;
+    const hiddenItem = stack.contentItems[1] as ComponentItem;
+    expect(hiddenItem.container.element.isConnected).toBe(false);
+
+    expect(() => hiddenItem.close()).toThrow('unbind failed');
+    // Tab remains in the layout and detached fragment is still preserved
+    expect(stack.contentItems).toHaveLength(2);
+    expect(hiddenItem.container.element.isConnected).toBe(false);
+
+    // Activating the tab restores its DOM content cleanly
+    stack.setActiveComponentItem(hiddenItem, false);
+    expect(hiddenItem.container.element.isConnected).toBe(true);
+    expect(hiddenItem.container.element.textContent).toBe('content-B');
+
+    // Allow afterEach cleanup to succeed
+    shouldThrowOnUnbind = false;
+  });
 });

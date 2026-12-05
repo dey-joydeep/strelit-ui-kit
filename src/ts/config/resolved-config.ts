@@ -775,7 +775,9 @@ export function createResolvedLayoutConfigSettingsCopy(
     reorderOnTabMenuClick: original.reorderOnTabMenuClick,
     tabControlOffset: original.tabControlOffset,
     popInOnClose: original.popInOnClose,
-    virtualizeHiddenTabs: original.virtualizeHiddenTabs,
+    virtualizeHiddenTabs:
+      original.virtualizeHiddenTabs ??
+      resolvedLayoutConfigSettingsDefaults.virtualizeHiddenTabs,
   };
 }
 
@@ -1042,9 +1044,14 @@ function assertResolvedSettings(value: unknown): void {
     'closePopoutsOnUnload',
     'reorderOnTabMenuClick',
     'popInOnClose',
-    'virtualizeHiddenTabs',
   ]) {
     assertBoolean(value[property], `${name}.${property}`);
+  }
+  if (value.virtualizeHiddenTabs === undefined) {
+    value.virtualizeHiddenTabs =
+      resolvedLayoutConfigSettingsDefaults.virtualizeHiddenTabs;
+  } else {
+    assertBoolean(value.virtualizeHiddenTabs, `${name}.virtualizeHiddenTabs`);
   }
   if (
     value.responsiveMode !== ResponsiveMode.none &&

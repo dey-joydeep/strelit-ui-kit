@@ -139,15 +139,12 @@ export class ComponentItem extends ContentItem {
     if (this._isDestroyed && !this._destroyCleanupFailed) {
       return;
     }
-    try {
-      this._container.destroy();
-      if (this._focused) {
-        this.layoutManager.setFocusedComponentItem(undefined);
-      }
-      super.destroy();
-    } finally {
-      this.releaseDetachedContainerFragment();
+    this._container.destroy();
+    this.releaseDetachedContainerFragment();
+    if (this._focused) {
+      this.layoutManager.setFocusedComponentItem(undefined);
     }
+    super.destroy();
   }
 
   /** Performs the apply updatable config operation. */
@@ -344,6 +341,8 @@ export class ComponentItem extends ContentItem {
   /** @internal */
   private detachContainerIfVirtualized(): void {
     if (
+      this._isDestroyed ||
+      this.layoutManager.isDestroyed ||
       !this.layoutManager.layoutConfig.settings.virtualizeHiddenTabs ||
       this.element.style.display !== 'none'
     ) {
