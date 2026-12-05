@@ -1,5 +1,4 @@
 import { type BrowserPopout } from '../controls/browser-popout';
-import { type ComponentItem } from '../items/component-item';
 import { ContentItem } from '../items/content-item';
 import { type Stack } from '../items/stack';
 import { type StrelitLayout } from '../strelit-layout';
@@ -62,8 +61,7 @@ export class CommandRegistry {
   constructor(private readonly _options: CommandRegistryOptions = {}) {
     this._isMac =
       _options.isMac ??
-      (typeof navigator !== 'undefined' &&
-        /mac/i.test(navigator.platform || navigator.userAgent));
+      (typeof navigator !== 'undefined' && /mac/i.test(navigator.platform));
   }
 
   /** Registers a workspace command. */
@@ -95,73 +93,78 @@ export class CommandRegistry {
     if (!cmd || (cmd.when && !cmd.when(ctx))) return false;
     try {
       const res = cmd.execute(ctx);
-      if (!(res instanceof Promise)) return res !== false;
-      return res.then(
-        (r) => r !== false,
-        (e: unknown) => {
-          this._options.onError?.(e, id);
-          return false;
-        },
-      );
+      return res instanceof Promise
+        ? res.then(
+            (r) => r !== false,
+            (e: unknown) => (this._options.onError?.(e, id), false),
+          )
+        : res !== false;
     } catch (e: unknown) {
-      this._options.onError?.(e, id);
-      return false;
+      return (this._options.onError?.(e, id), false);
     }
   }
 
-  /** Binds keyboard shortcut handling to `targetWindowOrElement` and any popout windows of `layout`. */
+  /** Binds keyboard shortcut handling to `target` and any popout windows of `layout`. */
   bindShortcuts(
     target: Window | Document | HTMLElement,
     layout?: StrelitLayout,
   ): () => void {
     if (this._destroyed) throw new Error('CommandRegistry destroyed');
     const cleanups: Array<() => void> = [];
-    const attach = (t: Window | Document | HTMLElement): (() => void) => {
+    const attach = (
+      t: Window | Document | HTMLElement,
+      getLayout: () => StrelitLayout | undefined,
+    ): (() => void) => {
       const onKey = (raw: Event): void => {
-        const e = raw as KeyboardEvent;
-        if (this._destroyed || e.defaultPrevented || this.isEditable(e.target))
+        const event = raw as KeyboardEvent;
+        if (
+          this._destroyed ||
+          event.defaultPrevented ||
+          this.isEditable(event.target)
+        )
           return;
+        const l = getLayout();
         const m = [...this._commands.values()].find(
           (c) =>
             c.shortcut &&
-            this.matches(e, c.shortcut) &&
-            (!c.when || c.when({ layout, event: e })),
+            this.matches(event, c.shortcut) &&
+            (!c.when || c.when({ layout: l, event })),
         );
         if (!m) return;
-        const r = this.execute(m.id, { layout, event: e });
+        const r = this.execute(m.id, { layout: l, event });
         const handled = r instanceof Promise ? true : r;
-        if (handled) e.preventDefault();
+        if (handled) event.preventDefault();
         this._options.onShortcut?.({
           commandId: m.id,
           shortcut: m.shortcut ?? '',
-          event: e,
+          event,
           handled,
         });
       };
       t.addEventListener('keydown', onKey);
       return () => t.removeEventListener('keydown', onKey);
     };
-
-    cleanups.push(attach(target));
+    cleanups.push(attach(target, () => layout));
     if (layout && !layout.isDestroyed) {
-      const bindPopout = (p: BrowserPopout): void => {
-        const w = p.getWindow();
-        if (w && !w.closed) {
-          cleanups.push(attach(w));
-          return;
-        }
-        const go = (): void => {
-          const pw = p.getWindow();
-          if (pw && !pw.closed) cleanups.push(attach(pw));
+      const bindP = (p: BrowserPopout): void => {
+        const go = () => {
+          const w = p.getWindow();
+          if (w && !w.closed)
+            cleanups.push(
+              attach(w, () => p.getStrelitInstance() as StrelitLayout),
+            );
         };
-        p.on('initialised', go);
-        cleanups.push(() => p.off('initialised', go));
+        const w = p.getWindow();
+        if (w && !w.closed) go();
+        else {
+          p.on('initialised', go);
+          cleanups.push(() => p.off('initialised', go));
+        }
       };
-      for (const p of layout.openPopouts) bindPopout(p);
-      layout.on('windowOpened', bindPopout);
-      cleanups.push(() => layout.off('windowOpened', bindPopout));
+      for (const p of layout.openPopouts) bindP(p);
+      layout.on('windowOpened', bindP);
+      cleanups.push(() => layout.off('windowOpened', bindP));
     }
-
     const unbind = (): void => {
       for (const fn of cleanups.splice(0)) fn();
       this._cleanups.delete(unbind);
@@ -176,87 +179,61 @@ export class CommandRegistry {
     history?: ClosedPanelHistory,
   ): readonly string[] {
     if (this._destroyed) throw new Error('CommandRegistry destroyed');
-    const active = (): ComponentItem | undefined =>
-      layout.isDestroyed
-        ? undefined
-        : (layout.focusedComponentItem ??
-          layout
-            .getItemsByType(ItemType.stack)
-            .map((s) =>
-              ContentItem.isStack(s) ? s.getActiveComponentItem() : undefined,
-            )
-            .find(Boolean));
-    const step = (d: number): boolean => {
-      const i = active();
+    const res = (c?: WorkspaceCommandContext) => c?.layout ?? layout;
+    const act = (c?: WorkspaceCommandContext) => {
+      const l = res(c);
+      if (l.isDestroyed) return undefined;
+      return (
+        l.focusedComponentItem ??
+        l
+          .getItemsByType(ItemType.stack)
+          .find((s) => ContentItem.isStack(s))
+          ?.getActiveComponentItem()
+      );
+    };
+    const step = (c: WorkspaceCommandContext | undefined, d: number) => {
+      const i = act(c);
       const s = i?.parentItem as Stack | undefined;
-      if (!i || !s || !ContentItem.isStack(s) || s.contentItems.length <= 1)
+      if (!i || !s || !ContentItem.isStack(s) || s.contentItems.length < 2)
         return false;
-      const n =
-        s.contentItems[
-          (s.contentItems.indexOf(i) + d + s.contentItems.length) %
-            s.contentItems.length
-        ];
-      if (!n || !ContentItem.isComponentItem(n)) return false;
-      n.focus();
-      return true;
+      const idx =
+        (s.contentItems.indexOf(i) + d + s.contentItems.length) %
+        s.contentItems.length;
+      const n = s.contentItems[idx];
+      return n && ContentItem.isComponentItem(n) ? (n.focus(), true) : false;
     };
-    const ids: string[] = [];
-    const add = (
-      id: string,
-      title: string,
-      shortcut: string,
-      execute: WorkspaceCommand['execute'],
-      when: WorkspaceCommand['when'] = () => !layout.isDestroyed,
-    ): void => {
-      ids.push(id);
-      if (!this._commands.has(id))
-        this.register({ id, title, shortcut, execute, when });
+    const ok = (c?: WorkspaceCommandContext) => !res(c).isDestroyed;
+    const has = (c?: WorkspaceCommandContext) => act(c) !== undefined;
+    const cls = (c?: WorkspaceCommandContext) => {
+      const i = act(c);
+      return i?.isClosable ? (i.close(), true) : false;
     };
-    const hasActive = (): boolean => active() !== undefined;
-    const closeActive = (): boolean => {
-      const i = active();
-      if (!i?.isClosable) return false;
-      i.close();
-      return true;
+    const pop = (c?: WorkspaceCommandContext) => {
+      const i = act(c);
+      return i ? (i.popout(), true) : false;
     };
-    const popoutActive = (): boolean => {
-      const i = active();
-      if (!i) return false;
-      i.popout();
-      return true;
-    };
-    add(
-      'workspace.closeActiveTab',
-      'Close Active Tab',
-      'Mod+W',
-      closeActive,
-      hasActive,
-    );
-    add('workspace.focusNextTab', 'Focus Next Tab', 'Alt+ArrowRight', () =>
-      step(1),
-    );
-    add(
-      'workspace.focusPreviousTab',
-      'Focus Previous Tab',
-      'Alt+ArrowLeft',
-      () => step(-1),
-    );
-    add(
-      'workspace.popoutActiveTab',
-      'Popout Active Tab',
-      'Mod+Shift+P',
-      popoutActive,
-      hasActive,
-    );
+    const defs: [
+      string,
+      string,
+      WorkspaceCommand['execute'],
+      WorkspaceCommand['when']?,
+    ][] = [
+      ['workspace.closeActiveTab', 'Mod+W', cls, has],
+      ['workspace.focusNextTab', 'Alt+ArrowRight', (c) => step(c, 1)],
+      ['workspace.focusPreviousTab', 'Alt+ArrowLeft', (c) => step(c, -1)],
+      ['workspace.popoutActiveTab', 'Mod+Shift+P', pop, has],
+    ];
     if (history)
-      add(
+      defs.push([
         'workspace.undoClosePanel',
-        'Undo Close Panel',
         'Mod+Shift+T',
         () => history.undo(),
-        () => !layout.isDestroyed && history.canUndo,
-      );
-    return ids;
+        (c) => ok(c) && history.canUndo,
+      ]);
+    for (const [id, shortcut, execute, when = ok] of defs)
+      if (!this._commands.has(id))
+        this.register({ id, shortcut, execute, when });
+    return defs.map(([id]) => id);
   }
 
   /** Removes all shortcut listeners, clears commands, and marks the registry destroyed. */
@@ -272,30 +249,34 @@ export class CommandRegistry {
     const parts = shortcut.split('+').map((s) => s.trim().toLowerCase());
     const raw = parts.pop();
     if (!raw) return false;
-    const mods = new Set(parts);
-    const has = (...ks: string[]): boolean => ks.some((k) => mods.has(k));
-    const key = raw === 'esc' ? 'escape' : raw === 'space' ? ' ' : raw;
+    const m = new Set(parts);
+    const k = raw === 'esc' ? 'escape' : raw === 'space' ? ' ' : raw;
+    const mod = (a: string, b?: string) => m.has(a) || (b ? m.has(b) : false);
     return (
-      e.ctrlKey === (has('ctrl', 'control') || (!this._isMac && has('mod'))) &&
+      e.ctrlKey ===
+        (mod('ctrl', 'control') || (!this._isMac && m.has('mod'))) &&
       e.metaKey ===
-        (has('meta', 'cmd', 'command') || (this._isMac && has('mod'))) &&
-      e.altKey === has('alt', 'option') &&
-      e.shiftKey === has('shift') &&
-      e.key.toLowerCase() === key
+        (mod('meta', 'cmd') ||
+          m.has('command') ||
+          (this._isMac && m.has('mod'))) &&
+      e.altKey === mod('alt', 'option') &&
+      e.shiftKey === m.has('shift') &&
+      e.key.toLowerCase() === k
     );
   }
 
   private isEditable(target: EventTarget | null): boolean {
     if (!target || typeof target !== 'object') return false;
     const el = target as Partial<HTMLElement>;
-    const tag = el.tagName?.toUpperCase() ?? '';
-    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || el.isContentEditable)
+    if (
+      /^(INPUT|TEXTAREA|SELECT)$/i.test(el.tagName ?? '') ||
+      el.isContentEditable
+    )
       return true;
-    const attr = el.getAttribute?.('contenteditable') ?? null;
+    const ce = el.getAttribute?.('contenteditable');
     return (
-      (attr !== null && attr.toLowerCase() !== 'false') ||
-      (el.closest?.('[contenteditable]:not([contenteditable="false"])') ??
-        null) !== null
+      (ce !== null && ce !== undefined && ce.toLowerCase() !== 'false') ||
+      Boolean(el.closest?.('[contenteditable]:not([contenteditable="false"])'))
     );
   }
 }

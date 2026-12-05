@@ -2,7 +2,10 @@ import {
   ComponentContainer,
   type ComponentContainerComponent,
 } from '../container/component-container';
-import { type StrelitLayout } from '../strelit-layout';
+import {
+  type StrelitLayout,
+  type StrelitLayoutVirtualComponent,
+} from '../strelit-layout';
 import { type SerializableValue } from '../utils/types';
 
 /** Lazy loader function that creates or asynchronously resolves a component. @public */
@@ -55,6 +58,10 @@ export class LazyPanelRegistry {
   >();
   private readonly _boundLayouts = new Map<StrelitLayout, () => void>();
   private readonly _layoutTypes = new WeakMap<StrelitLayout, Set<string>>();
+  private readonly _virtualHosts = new WeakMap<
+    ComponentContainer,
+    HTMLElement
+  >();
   private _destroyed = false;
 
   constructor(private readonly _options: LazyPanelRegistryOptions = {}) {}
@@ -104,34 +111,32 @@ export class LazyPanelRegistry {
       return Promise.resolve(undefined);
     const existing = this._pending.get(container);
     if (existing?.type === type) return existing.promise;
+    const vHost = this._virtualHosts.get(container);
     const desc = this._descriptors.get(type);
     if (!desc) {
       this.reportError(
         new Error(`Panel "${type}" not registered`),
         type,
         container,
+        vHost,
       );
       return Promise.resolve(undefined);
     }
-
     let cancelled = false;
-    const onDestroy = (): void => {
+    let settled = false;
+    const onDestroy = () => {
       cancelled = true;
       this._pending.delete(container);
     };
     container.on('destroy', onDestroy);
-    const stale = (): boolean =>
+    const stale = () =>
       cancelled || this._destroyed || container.layoutManager.isDestroyed;
-
-    const doc = container.element.ownerDocument;
-    const loadingEl = doc?.createElement('div');
-    if (loadingEl) {
-      loadingEl.className = 'lm_lazy_loading';
-      loadingEl.textContent =
-        desc.loadingMessage ?? this._options.loadingMessage ?? 'Loading...';
-      container.element.appendChild(loadingEl);
-    }
-
+    const target = vHost ?? container.element;
+    const loadingEl = this.mountDiv(
+      target,
+      'lm_lazy_loading',
+      desc.loadingMessage ?? this._options.loadingMessage ?? 'Loading...',
+    );
     let promise!: Promise<ComponentContainerComponent | undefined>;
     promise = (async () => {
       try {
@@ -140,21 +145,26 @@ export class LazyPanelRegistry {
           state,
           virtual ?? desc.virtual ?? false,
         );
-        const component = res instanceof Promise ? await res : res;
-        loadingEl?.remove();
-        return stale() ? undefined : (component ?? undefined);
+        const comp = res instanceof Promise ? await res : res;
+        if (stale()) return undefined;
+        const inner = (
+          comp as Partial<StrelitLayoutVirtualComponent> | undefined
+        )?.rootHtmlElement;
+        if (vHost && inner instanceof HTMLElement && inner !== vHost)
+          vHost.appendChild(inner);
+        return comp ?? undefined;
       } catch (err: unknown) {
-        loadingEl?.remove();
-        if (!stale()) this.reportError(err, type, container);
+        if (!stale()) this.reportError(err, type, container, vHost);
         return undefined;
       } finally {
+        loadingEl?.remove();
+        settled = true;
         container.off('destroy', onDestroy);
         if (this._pending.get(container)?.promise === promise)
           this._pending.delete(container);
       }
     })();
-
-    this._pending.set(container, { type, promise });
+    if (!settled && !stale()) this._pending.set(container, { type, promise });
     return promise;
   }
 
@@ -194,28 +204,45 @@ export class LazyPanelRegistry {
     layout.registerComponentFactoryFunction(
       type,
       (c, s, v) => {
+        const rootHtmlElement = v
+          ? c.element.ownerDocument.createElement('div')
+          : undefined;
+        if (rootHtmlElement) this._virtualHosts.set(c, rootHtmlElement);
         void this.load(type, c, s, v);
-        return undefined;
+        return rootHtmlElement ? { rootHtmlElement } : undefined;
       },
       virtual,
     );
+  }
+
+  private mountDiv(
+    target: HTMLElement,
+    className: string,
+    textContent: string,
+  ) {
+    const el = Object.assign(target.ownerDocument.createElement('div'), {
+      className,
+      textContent,
+    });
+    target.appendChild(el);
+    return el;
   }
 
   private reportError(
     err: unknown,
     type: string,
     container: ComponentContainer,
+    vHost?: HTMLElement,
   ): void {
-    const el = container.element.ownerDocument?.createElement('div');
-    if (el) {
-      el.className = 'lm_lazy_error';
-      el.setAttribute('role', 'alert');
-      const msg = err instanceof Error ? err.message : String(err);
-      el.textContent =
-        this._options.errorMessage?.(err, type) ??
-        `Failed to load panel "${type}": ${msg}`;
-      container.element.appendChild(el);
-    }
+    const msg = err instanceof Error ? err.message : String(err);
+    const text =
+      this._options.errorMessage?.(err, type) ??
+      `Failed to load "${type}": ${msg}`;
+    this.mountDiv(
+      vHost ?? container.element,
+      'lm_lazy_error',
+      text,
+    ).setAttribute('role', 'alert');
     this._options.onError?.(err, type, container);
   }
 }

@@ -1,4 +1,5 @@
 import { type ComponentItemConfig } from '../config/config';
+import { type ComponentItem } from '../items/component-item';
 import { ContentItem } from '../items/content-item';
 import { type Stack } from '../items/stack';
 import { type StrelitLayout } from '../strelit-layout';
@@ -30,16 +31,17 @@ export interface ClosedPanelHistoryOptions {
   readonly maxEntries?: number;
 }
 
-interface StoredEntry {
-  readonly snapshot: ClosedPanelSnapshot;
-  stack: Stack | undefined;
-  unbind?: () => void;
-}
+const cloneState = (s: SerializableValue | undefined) =>
+  s === undefined ? undefined : (deepCloneValue(s) as SerializableValue);
 
 /** Bounded LIFO history of closed component panels with safe stack-aware undo restoration. @public */
 export class ClosedPanelHistory {
   private readonly _maxEntries: number;
-  private readonly _entries: StoredEntry[] = [];
+  private readonly _entries: Array<{
+    snapshot: ClosedPanelSnapshot;
+    stack?: Stack;
+    unbind?: () => void;
+  }> = [];
   private _layout: StrelitLayout | undefined;
   private _detachCurrent: (() => void) | undefined;
   private _destroyed = false;
@@ -56,52 +58,77 @@ export class ClosedPanelHistory {
 
   constructor(options: ClosedPanelHistoryOptions = {}) {
     const max = options.maxEntries ?? 20;
-    if (!Number.isFinite(max) || !Number.isInteger(max) || max <= 0) {
-      throw new RangeError(
-        `ClosedPanelHistory maxEntries must be a positive integer, received ${String(max)}`,
-      );
-    }
+    if (!Number.isFinite(max) || !Number.isInteger(max) || max <= 0)
+      throw new RangeError('Invalid maxEntries');
     this._maxEntries = max;
   }
 
   /** Attaches the history tracker to a {@link StrelitLayout} instance and returns a detach callback. */
   attach(layout: StrelitLayout): () => void {
-    if (this._destroyed)
-      throw new Error('ClosedPanelHistory has been destroyed');
+    if (this._destroyed) throw new Error('History destroyed');
     if (this._layout === layout && this._detachCurrent)
       return this._detachCurrent;
     this._detachCurrent?.();
     this._layout = layout;
 
-    const onBeforeDestroy = (ev: EventEmitterBubblingEvent): void => {
-      if (this._destroyed || layout.isDestroyed) return;
+    const live = new WeakMap<ComponentItem, SerializableValue | undefined>();
+    const cleanups = new Set<() => void>();
+    const watch = (item: ComponentItem): void => {
+      const c = item.container;
+      const onRel = () =>
+        live.set(item, cloneState(c.stateRequestEvent?.() ?? c.state));
+      const off = () => {
+        c.off('beforeComponentRelease', onRel);
+        c.off('destroy', off);
+        cleanups.delete(off);
+      };
+      c.on('beforeComponentRelease', onRel);
+      c.on('destroy', off);
+      cleanups.add(off);
+    };
+    for (const i of layout.getItemsByType(ItemType.component))
+      if (ContentItem.isComponentItem(i)) watch(i);
+    const onCreated = (ev: EventEmitterBubblingEvent): void => {
       const t = ev.target;
-      if (!(t instanceof ContentItem) || !ContentItem.isComponentItem(t))
+      if (t instanceof ContentItem && ContentItem.isComponentItem(t)) watch(t);
+    };
+    const onBeforeDestroy = (ev: EventEmitterBubblingEvent): void => {
+      const t = ev.target;
+      if (
+        this._destroyed ||
+        layout.isDestroyed ||
+        !(t instanceof ContentItem) ||
+        !ContentItem.isComponentItem(t)
+      )
         return;
       const cfg = t.toConfig();
-      const stack =
-        t.parent && ContentItem.isStack(t.parent) ? t.parent : undefined;
-      const idx = t.parent ? t.parent.contentItems.indexOf(t) : -1;
+      const componentState = live.has(t) ? live.get(t) : cfg.componentState;
+      live.delete(t);
+      const p = t.parent;
+      const stack = p && ContentItem.isStack(p) ? p : undefined;
+      const idx = p ? p.contentItems.indexOf(t) : -1;
+      const stackId = stack?.id.length ? stack.id : undefined;
       this.push(
         {
           componentType: cfg.componentType,
           title: cfg.title,
-          componentState: cfg.componentState,
-          stackId: stack && stack.id.length > 0 ? stack.id : undefined,
+          componentState,
+          stackId,
           index: idx >= 0 ? idx : undefined,
         },
         stack,
       );
     };
-
     const detach = (): void => {
+      layout.off('componentCreated', onCreated);
       layout.off('beforeItemDestroyed', onBeforeDestroy);
       layout.off('destroy', detach);
-      if (this._layout === layout) {
-        this._layout = undefined;
-        this._detachCurrent = undefined;
-      }
+      for (const fn of Array.from(cleanups)) fn();
+      cleanups.clear();
+      this._layout = undefined;
+      this._detachCurrent = undefined;
     };
+    layout.on('componentCreated', onCreated);
     layout.on('beforeItemDestroyed', onBeforeDestroy);
     layout.on('destroy', detach);
     this._detachCurrent = detach;
@@ -111,51 +138,43 @@ export class ClosedPanelHistory {
   /** Records a closed-panel snapshot manually. */
   record(snapshot: ClosedPanelSnapshot): void {
     if (this._destroyed) return;
-    const s = snapshot.componentState;
     this.push(
-      {
-        ...snapshot,
-        componentState:
-          s === undefined
-            ? undefined
-            : (deepCloneValue(s) as SerializableValue),
-      },
+      { ...snapshot, componentState: cloneState(snapshot.componentState) },
       undefined,
     );
   }
 
   /** Restores the most recently closed panel into its original stack or a fallback stack/root. */
   undo(): boolean {
-    if (this._destroyed || !this._layout || this._layout.isDestroyed)
+    if (
+      this._destroyed ||
+      !this._layout ||
+      this._layout.isDestroyed ||
+      !this._entries.length
+    )
       return false;
-    const entry = this._entries.pop();
-    if (!entry) return false;
-    const { snapshot: s, stack, unbind } = entry;
-    unbind?.();
+    const entry = this._entries[this._entries.length - 1];
+    const { snapshot: s, stack } = entry;
     const cfg: ComponentItemConfig = {
       type: ItemType.component,
       componentType: s.componentType,
       title: s.title,
-      componentState:
-        s.componentState === undefined
-          ? undefined
-          : (deepCloneValue(s.componentState) as SerializableValue),
+      componentState: cloneState(s.componentState),
     };
     const target = this.resolveStack(this._layout, s, stack);
     if (target) {
-      target.addItem(
-        cfg,
+      const idx =
         s.index === undefined
           ? undefined
-          : Math.max(0, Math.min(s.index, target.contentItems.length)),
-      );
-    } else if (this._layout.rootItem === undefined) {
-      this._layout.loadLayout({
-        root: { type: ItemType.stack, content: [cfg] },
-      });
+          : Math.max(0, Math.min(s.index, target.contentItems.length));
+      target.addItem(cfg, idx);
     } else {
-      this._layout.addItem(cfg);
+      const l = this._layout;
+      if (l.rootItem) l.addItem(cfg);
+      else l.loadLayout({ root: { type: ItemType.stack, content: [cfg] } });
     }
+    this._entries.pop();
+    entry.unbind?.();
     return true;
   }
 
@@ -176,7 +195,7 @@ export class ClosedPanelHistory {
   }
 
   private push(snapshot: ClosedPanelSnapshot, stack: Stack | undefined): void {
-    const entry: StoredEntry = { snapshot, stack };
+    const entry: (typeof this._entries)[number] = { snapshot, stack };
     if (stack) {
       const onDestroy = (): void => {
         entry.stack = undefined;
@@ -192,26 +211,27 @@ export class ClosedPanelHistory {
 
   private resolveStack(
     layout: StrelitLayout,
-    snapshot: ClosedPanelSnapshot,
-    original: Stack | undefined,
+    snap: ClosedPanelSnapshot,
+    orig: Stack | undefined,
   ): Stack | undefined {
-    const usable = (s: ContentItem | undefined): s is Stack =>
-      s !== undefined &&
-      ContentItem.isStack(s) &&
-      s.layoutManager === layout &&
-      s.parent !== null &&
-      s.parent.contentItems.includes(s);
-    if (usable(original)) return original;
-    const ids =
-      snapshot.stackId === undefined
-        ? []
-        : Array.isArray(snapshot.stackId)
-          ? snapshot.stackId
-          : [snapshot.stackId];
-    for (const id of ids)
-      for (const m of layout.getItemsById(id)) if (usable(m)) return m;
-    if (usable(layout.focusedComponentItem?.parentItem))
-      return layout.focusedComponentItem.parentItem;
-    return layout.getItemsByType(ItemType.stack).find(usable);
+    const ok = (s: ContentItem | undefined): s is Stack =>
+      Boolean(
+        s &&
+        ContentItem.isStack(s) &&
+        s.layoutManager === layout &&
+        s.parent?.contentItems.includes(s),
+      );
+    if (ok(orig)) return orig;
+    const ids = snap.stackId
+      ? Array.isArray(snap.stackId)
+        ? snap.stackId
+        : [snap.stackId]
+      : [];
+    return (
+      ids.flatMap((id) => layout.getItemsById(id)).find(ok) ??
+      (ok(layout.focusedComponentItem?.parentItem)
+        ? layout.focusedComponentItem.parentItem
+        : layout.getItemsByType(ItemType.stack).find(ok))
+    );
   }
 }
