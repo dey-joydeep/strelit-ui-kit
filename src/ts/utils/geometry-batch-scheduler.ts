@@ -64,11 +64,23 @@ export class GeometryBatchScheduler {
 
     const tasks = Array.from(this._pendingTasks.values());
     this._pendingTasks.clear();
+    let firstError: unknown;
+    let hasError = false;
     for (const task of tasks) {
       if (this._isDestroyed) {
         break;
       }
-      task();
+      try {
+        task();
+      } catch (error) {
+        if (!hasError) {
+          firstError = error;
+          hasError = true;
+        }
+      }
+    }
+    if (hasError) {
+      throw firstError;
     }
   }
 

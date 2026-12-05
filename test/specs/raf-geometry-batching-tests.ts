@@ -6,6 +6,7 @@ import {
   StrelitLayout,
   type LayoutConfig,
 } from '../../src';
+import { GeometryBatchScheduler } from '../../src/ts/utils/geometry-batch-scheduler';
 
 describe('rAF geometry batching', () => {
   const layouts: StrelitLayout[] = [];
@@ -284,5 +285,28 @@ describe('rAF geometry batching', () => {
         writable: true,
       });
     }
+  });
+
+  it('executes remaining queued tasks and rethrows the first error when a task throws', () => {
+    const scheduler = new GeometryBatchScheduler();
+    const scheduledCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(
+      (callback) => {
+        scheduledCallbacks.push(callback);
+        return scheduledCallbacks.length;
+      },
+    );
+
+    const firstError = new Error('first geometry task failed');
+    const secondTask = vi.fn();
+
+    scheduler.schedule('first', () => {
+      throw firstError;
+    });
+    scheduler.schedule('second', secondTask);
+
+    expect(() => scheduler.flush()).toThrow(firstError);
+    expect(secondTask).toHaveBeenCalledOnce();
+    expect(scheduler.hasPending).toBe(false);
   });
 });
