@@ -1340,6 +1340,13 @@ export interface LayoutConfigSettings {
    * Default: false
    */
   popInOnClose?: boolean;
+
+  /**
+   * When true, detaches inactive tab container DOM subtrees into a DocumentFragment
+   * while hidden and re-attaches them when activated.
+   * Default: false
+   */
+  virtualizeHiddenTabs?: boolean;
 }
 
 /**
@@ -1488,6 +1495,11 @@ export function resolveLayoutConfigSettings(
       settings?.popInOnClose,
       resolvedLayoutConfigSettingsDefaults.popInOnClose,
       'LayoutConfig.settings.popInOnClose',
+    ),
+    virtualizeHiddenTabs: resolveBoolean(
+      settings?.virtualizeHiddenTabs,
+      resolvedLayoutConfigSettingsDefaults.virtualizeHiddenTabs,
+      'LayoutConfig.settings.virtualizeHiddenTabs',
     ),
   };
   return result;

@@ -338,7 +338,7 @@ describe('resolved layout config minifier', function () {
 
   it('round-trips config keys beyond the single-character index range', function () {
     const resolved = resolveLayoutConfig({
-      settings: { closePopoutsOnUnload: false },
+      settings: { closePopoutsOnUnload: false, virtualizeHiddenTabs: true },
     });
 
     const minified = minifyResolvedLayoutConfig(resolved);

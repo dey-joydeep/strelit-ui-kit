@@ -45,6 +45,8 @@ export class ComponentItem extends ContentItem {
   private _tab!: Tab;
   /** @internal */
   private _focused = false;
+  /** @internal */
+  private _detachedContainerFragment: DocumentFragment | undefined;
 
   /** Gets the component type. */
   get componentType(): ComponentType {
@@ -137,11 +139,15 @@ export class ComponentItem extends ContentItem {
     if (this._isDestroyed && !this._destroyCleanupFailed) {
       return;
     }
-    this._container.destroy();
-    if (this._focused) {
-      this.layoutManager.setFocusedComponentItem(undefined);
+    try {
+      this._container.destroy();
+      if (this._focused) {
+        this.layoutManager.setFocusedComponentItem(undefined);
+      }
+      super.destroy();
+    } finally {
+      this.releaseDetachedContainerFragment();
     }
-    super.destroy();
   }
 
   /** Performs the apply updatable config operation. */
@@ -270,10 +276,12 @@ export class ComponentItem extends ContentItem {
   override hide(): void {
     super.hide();
     this._container.setVisibility(false);
+    this.detachContainerIfVirtualized();
   }
 
   /** @internal */
   override show(): void {
+    this.attachContainerIfDetached();
     super.show();
     this._container.setVisibility(true);
   }
@@ -331,6 +339,43 @@ export class ComponentItem extends ContentItem {
       const { width, height } = getElementWidthAndHeight(this.element);
       this._container.setSizeToNodeSize(width, height, force);
     }
+  }
+
+  /** @internal */
+  private detachContainerIfVirtualized(): void {
+    if (
+      !this.layoutManager.layoutConfig.settings.virtualizeHiddenTabs ||
+      this.element.style.display !== 'none'
+    ) {
+      return;
+    }
+    const containerElement = this._container.element;
+    if (containerElement.parentNode === this.element) {
+      this._detachedContainerFragment ??= document.createDocumentFragment();
+      this._detachedContainerFragment.appendChild(containerElement);
+    }
+  }
+
+  /** @internal */
+  private attachContainerIfDetached(): void {
+    const fragment = this._detachedContainerFragment;
+    if (fragment === undefined) {
+      return;
+    }
+    if (this._container.element.parentNode === fragment) {
+      this.element.appendChild(fragment);
+    }
+    this._detachedContainerFragment = undefined;
+  }
+
+  /** @internal */
+  private releaseDetachedContainerFragment(): void {
+    const fragment = this._detachedContainerFragment;
+    if (fragment === undefined) {
+      return;
+    }
+    fragment.replaceChildren();
+    this._detachedContainerFragment = undefined;
   }
 }
 
