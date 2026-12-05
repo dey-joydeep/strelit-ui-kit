@@ -1,0 +1,312 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  ComponentContainer,
+  ComponentItem,
+  RowOrColumn,
+  StrelitLayout,
+  type LayoutConfig,
+} from '../../src';
+import { GeometryBatchScheduler } from '../../src/ts/utils/geometry-batch-scheduler';
+
+describe('rAF geometry batching', () => {
+  const layouts: StrelitLayout[] = [];
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    for (const layout of layouts.splice(0)) {
+      if (!layout.isDestroyed) {
+        layout.destroy();
+      }
+    }
+  });
+
+  function createVirtualRowLayout(): {
+    layout: StrelitLayout;
+    virtualRectCounts: Map<ComponentContainer, number>;
+  } {
+    const layout = new StrelitLayout();
+    layouts.push(layout);
+    const virtualRectCounts = new Map<ComponentContainer, number>();
+
+    layout.registerComponentFactoryFunction(
+      'panel',
+      (container: ComponentContainer) => {
+        container.virtualRectingRequiredEvent = (target) => {
+          virtualRectCounts.set(
+            target,
+            (virtualRectCounts.get(target) ?? 0) + 1,
+          );
+        };
+        return {
+          component: {},
+          virtual: true,
+        };
+      },
+    );
+
+    const config: LayoutConfig = {
+      root: {
+        type: 'row',
+        content: [
+          { type: 'component', componentType: 'panel', title: 'Left' },
+          { type: 'component', componentType: 'panel', title: 'Right' },
+        ],
+      },
+    };
+    layout.loadLayout(config);
+    virtualRectCounts.clear();
+    return { layout, virtualRectCounts };
+  }
+
+  it('coalesces rapid ResizeObserver bursts into a single rAF pass', () => {
+    vi.useFakeTimers();
+    const { layout, virtualRectCounts } = createVirtualRowLayout();
+    layout.resizeDebounceInterval = 0;
+
+    const scheduledCallbacks: FrameRequestCallback[] = [];
+    const rafSpy = vi
+      .spyOn(globalThis, 'requestAnimationFrame')
+      .mockImplementation((callback) => {
+        scheduledCallbacks.push(callback);
+        return scheduledCallbacks.length;
+      });
+
+    const updateSizeSpy = vi.spyOn(layout, 'updateSizeFromContainer');
+    const internals = layout as unknown as {
+      handleContainerResize(): void;
+      scheduleContainerResizeUpdate(): void;
+    };
+
+    for (let i = 0; i < 5; i++) {
+      internals.handleContainerResize();
+    }
+    vi.advanceTimersByTime(1);
+
+    // Also burst scheduleContainerResizeUpdate directly in the same frame
+    internals.scheduleContainerResizeUpdate();
+    internals.scheduleContainerResizeUpdate();
+
+    expect(rafSpy).toHaveBeenCalledTimes(1);
+    expect(updateSizeSpy).not.toHaveBeenCalled();
+
+    scheduledCallbacks[0](16);
+
+    expect(updateSizeSpy).toHaveBeenCalledTimes(1);
+    for (const count of virtualRectCounts.values()) {
+      expect(count).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('coalesces container resize and splitter drag stop into one rAF frame', () => {
+    const { layout } = createVirtualRowLayout();
+    const row = layout.rootItem as RowOrColumn;
+    for (const item of row.contentItems) {
+      item.element.style.width = '200px';
+    }
+
+    const scheduledCallbacks: FrameRequestCallback[] = [];
+    const rafSpy = vi
+      .spyOn(globalThis, 'requestAnimationFrame')
+      .mockImplementation((callback) => {
+        scheduledCallbacks.push(callback);
+        return 100 + scheduledCallbacks.length;
+      });
+
+    const rowUpdateSpy = vi.spyOn(row, 'updateSize');
+    const layoutUpdateSpy = vi.spyOn(layout, 'updateSizeFromContainer');
+
+    const layoutInternals = layout as unknown as {
+      scheduleContainerResizeUpdate(): void;
+    };
+    const rowInternals = row as unknown as {
+      _splitter: unknown[];
+      _splitterPosition: number;
+      onSplitterDragStop(splitter: unknown): void;
+    };
+
+    layoutInternals.scheduleContainerResizeUpdate();
+    rowInternals._splitterPosition = 40;
+    rowInternals.onSplitterDragStop(rowInternals._splitter[0]);
+
+    expect(rafSpy).toHaveBeenCalledTimes(1);
+    expect(rowUpdateSpy).not.toHaveBeenCalled();
+    expect(layoutUpdateSpy).not.toHaveBeenCalled();
+
+    scheduledCallbacks[0](16);
+
+    expect(layoutUpdateSpy).toHaveBeenCalledTimes(1);
+    expect(rowUpdateSpy).toHaveBeenCalled();
+  });
+
+  it('deduplicates virtualRectingRequiredEvent within a single geometry pass', () => {
+    const { layout, virtualRectCounts } = createVirtualRowLayout();
+    const container = (
+      layout.rootItem!.contentItems[0].contentItems[0] as ComponentItem
+    ).container;
+
+    layout.beginVirtualSizedContainerAdding();
+    layout.addVirtualSizedContainer(container);
+    layout.addVirtualSizedContainer(container);
+    layout.addVirtualSizedContainer(container);
+    layout.endVirtualSizedContainerAdding();
+
+    expect(virtualRectCounts.get(container)).toBe(1);
+  });
+
+  it('flushes pending geometry updates synchronously on saveLayout(), setSize(), and updateRootSize()', () => {
+    const { layout } = createVirtualRowLayout();
+    const row = layout.rootItem as RowOrColumn;
+    for (const item of row.contentItems) {
+      item.element.style.width = '200px';
+    }
+
+    const scheduledCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(
+      (callback) => {
+        scheduledCallbacks.push(callback);
+        return 200 + scheduledCallbacks.length;
+      },
+    );
+    const cancelSpy = vi.spyOn(globalThis, 'cancelAnimationFrame');
+
+    const rowUpdateSpy = vi.spyOn(row, 'updateSize');
+    const rowInternals = row as unknown as {
+      _splitter: unknown[];
+      _splitterPosition: number;
+      _resizeFrame: number | undefined;
+      onSplitterDragStop(splitter: unknown): void;
+    };
+
+    // 1. saveLayout() flushes pending splitter update synchronously
+    rowInternals._splitterPosition = 50;
+    rowInternals.onSplitterDragStop(rowInternals._splitter[0]);
+    expect(rowInternals._resizeFrame).toBeDefined();
+    expect(rowUpdateSpy).not.toHaveBeenCalled();
+
+    const saved = layout.saveLayout();
+    expect(saved.resolved).toBe(true);
+    expect(cancelSpy).toHaveBeenCalledWith(201);
+    expect(rowUpdateSpy).toHaveBeenCalledTimes(1);
+    expect(rowInternals._resizeFrame).toBeUndefined();
+
+    // 2. setSize() cancels pending container-resize and updates synchronously
+    const layoutInternals = layout as unknown as {
+      scheduleContainerResizeUpdate(): void;
+    };
+    const updateFromContainerSpy = vi.spyOn(layout, 'updateSizeFromContainer');
+    layoutInternals.scheduleContainerResizeUpdate();
+    layout.setSize(800, 600);
+    expect(cancelSpy).toHaveBeenCalledWith(202);
+    expect(updateFromContainerSpy).not.toHaveBeenCalled();
+    expect(layout.width).toBe(800);
+    expect(layout.height).toBe(600);
+
+    // 3. updateRootSize() flushes pending splitter update synchronously
+    rowUpdateSpy.mockClear();
+    rowInternals._splitterPosition = -20;
+    rowInternals.onSplitterDragStop(rowInternals._splitter[0]);
+    layout.updateRootSize();
+    expect(cancelSpy).toHaveBeenCalledWith(203);
+    expect(rowUpdateSpy).toHaveBeenCalled();
+    expect(rowInternals._resizeFrame).toBeUndefined();
+  });
+
+  it('cancels pending rAF and prevents post-destroy execution on destroy()', () => {
+    const { layout, virtualRectCounts } = createVirtualRowLayout();
+
+    const scheduledCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(
+      (callback) => {
+        scheduledCallbacks.push(callback);
+        return 300 + scheduledCallbacks.length;
+      },
+    );
+    const cancelSpy = vi.spyOn(globalThis, 'cancelAnimationFrame');
+
+    const updateFromContainerSpy = vi.spyOn(layout, 'updateSizeFromContainer');
+    const layoutInternals = layout as unknown as {
+      scheduleContainerResizeUpdate(): void;
+    };
+
+    layoutInternals.scheduleContainerResizeUpdate();
+    expect(scheduledCallbacks).toHaveLength(1);
+
+    layout.destroy();
+
+    expect(cancelSpy).toHaveBeenCalledWith(301);
+    scheduledCallbacks[0](16);
+    expect(updateFromContainerSpy).not.toHaveBeenCalled();
+    expect(virtualRectCounts.size).toBe(0);
+  });
+
+  it('falls back to synchronous execution when requestAnimationFrame is unavailable', () => {
+    const { layout } = createVirtualRowLayout();
+    const row = layout.rootItem as RowOrColumn;
+    for (const item of row.contentItems) {
+      item.element.style.width = '200px';
+    }
+    const rowUpdateSpy = vi.spyOn(row, 'updateSize');
+    const rowInternals = row as unknown as {
+      _splitter: unknown[];
+      _splitterPosition: number;
+      _resizeFrame: number | undefined;
+      onSplitterDragStop(splitter: unknown): void;
+    };
+
+    const originalRaf = globalThis.requestAnimationFrame;
+    const originalCancelRaf = globalThis.cancelAnimationFrame;
+    Object.defineProperty(globalThis, 'requestAnimationFrame', {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(globalThis, 'cancelAnimationFrame', {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      rowInternals._splitterPosition = 25;
+      rowInternals.onSplitterDragStop(rowInternals._splitter[0]);
+
+      expect(rowInternals._resizeFrame).toBeUndefined();
+      expect(rowUpdateSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(globalThis, 'requestAnimationFrame', {
+        value: originalRaf,
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(globalThis, 'cancelAnimationFrame', {
+        value: originalCancelRaf,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  it('executes remaining queued tasks and rethrows the first error when a task throws', () => {
+    const scheduler = new GeometryBatchScheduler();
+    const scheduledCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(
+      (callback) => {
+        scheduledCallbacks.push(callback);
+        return scheduledCallbacks.length;
+      },
+    );
+
+    const firstError = new Error('first geometry task failed');
+    const secondTask = vi.fn();
+
+    scheduler.schedule('first', () => {
+      throw firstError;
+    });
+    scheduler.schedule('second', secondTask);
+
+    expect(() => scheduler.flush()).toThrow(firstError);
+    expect(secondTask).toHaveBeenCalledOnce();
+    expect(scheduler.hasPending).toBe(false);
+  });
+});

@@ -52,6 +52,7 @@ import { DragListener } from './utils/drag-listener';
 import { EventEmitter, EventEmitterBubblingEvent } from './utils/event-emitter';
 import { reportSecondaryCleanupError } from './utils/error-reporting';
 import { EventHub } from './utils/event-hub';
+import { getGeometryBatchScheduler } from './utils/geometry-batch-scheduler';
 import {
   checkI18nStringsInitialise,
   I18nStringId,
@@ -416,6 +417,8 @@ export abstract class LayoutManager extends EventEmitter {
   /** @internal */
   private _sizeInvalidationBeginCount = 0;
   /** @internal */
+  private readonly _geometryBatchScheduler = getGeometryBatchScheduler(this);
+  /** @internal */
   protected _subWindowLayoutConfig: LayoutConfig | undefined;
 
   /** @internal */
@@ -572,6 +575,7 @@ export abstract class LayoutManager extends EventEmitter {
     this.destroyOwnedPopouts(attempt);
 
     attempt(() => this.checkClearResizeTimeout());
+    attempt(() => this._geometryBatchScheduler.destroy());
 
     if (this._activeDragProxy !== undefined) {
       const activeDragProxy = this._activeDragProxy;
@@ -961,6 +965,7 @@ export abstract class LayoutManager extends EventEmitter {
       for (const popout of this._openPopouts.slice()) {
         popout.reconcileClosedWindowNow();
       }
+      this._geometryBatchScheduler.flush();
       const groundContent = this._groundItem.calculateConfigContent();
 
       let rootItemConfig: ResolvedRootItemConfig | undefined;
@@ -1306,6 +1311,8 @@ export abstract class LayoutManager extends EventEmitter {
     ) {
       throw new RangeError('Layout dimensions must be finite and non-negative');
     }
+    this.checkClearResizeTimeout();
+    this._geometryBatchScheduler.flush();
     this._width = width;
     this._height = height;
 
@@ -1333,6 +1340,7 @@ export abstract class LayoutManager extends EventEmitter {
 
   /** @internal */
   updateSizeFromContainer(): void {
+    this.checkClearResizeTimeout();
     const { width, height } = getElementWidthAndHeight(this._containerElement);
     this.setSize(width, height);
   }
@@ -1345,6 +1353,7 @@ export abstract class LayoutManager extends EventEmitter {
    * relevant events need to be fired.
    */
   updateRootSize(force = false): void {
+    this._geometryBatchScheduler.flush();
     if (this._groundItem === undefined) {
       throw new UnexpectedUndefinedError('LMURS28881');
     } else {
@@ -1645,7 +1654,9 @@ export abstract class LayoutManager extends EventEmitter {
 
   /** @internal */
   addVirtualSizedContainer(container: ComponentContainer): void {
-    this._virtualSizedContainers.push(container);
+    if (!this._virtualSizedContainers.includes(container)) {
+      this._virtualSizedContainers.push(container);
+    }
   }
 
   /** @internal */
@@ -2537,7 +2548,7 @@ export abstract class LayoutManager extends EventEmitter {
    * @internal
    */
   private handleContainerResize(): void {
-    if (this.resizeWithContainerAutomatically) {
+    if (!this._isDestroyed && this.resizeWithContainerAutomatically) {
       this.processResizeWithDebounce();
     }
   }
@@ -2553,9 +2564,17 @@ export abstract class LayoutManager extends EventEmitter {
 
     this._resizeTimeoutId ??= setTimeout(() => {
       this._resizeTimeoutId = undefined;
-      this.beginSizeInvalidation();
-      this.endSizeInvalidation();
+      this.scheduleContainerResizeUpdate();
     }, this.resizeDebounceInterval);
+  }
+
+  private scheduleContainerResizeUpdate(): void {
+    this._geometryBatchScheduler.schedule('container-resize', () => {
+      if (!this._isDestroyed && this._isInitialised) {
+        this.beginSizeInvalidation();
+        this.endSizeInvalidation();
+      }
+    });
   }
 
   private checkClearResizeTimeout() {
@@ -2563,6 +2582,7 @@ export abstract class LayoutManager extends EventEmitter {
       clearTimeout(this._resizeTimeoutId);
       this._resizeTimeoutId = undefined;
     }
+    this._geometryBatchScheduler.cancel('container-resize');
   }
 
   /**
