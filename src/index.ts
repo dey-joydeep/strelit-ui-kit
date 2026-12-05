@@ -34,3 +34,21 @@ export {
   type VirtualLayoutBindComponentEventHandler,
   type VirtualLayoutUnbindComponentEventHandler,
 } from './ts/virtual-layout';
+export {
+  ClosedPanelHistory,
+  type ClosedPanelHistoryOptions,
+  type ClosedPanelSnapshot,
+} from './ts/workspace/closed-panel-history';
+export {
+  CommandRegistry,
+  type CommandRegistryOptions,
+  type CommandShortcutEvent,
+  type WorkspaceCommand,
+  type WorkspaceCommandContext,
+} from './ts/workspace/command-registry';
+export {
+  LazyPanelRegistry,
+  type LazyPanelLoader,
+  type LazyPanelRegistryOptions,
+  type PanelDescriptor,
+} from './ts/workspace/panel-registry';
