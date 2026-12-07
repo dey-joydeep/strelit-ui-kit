@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import type { ComponentItem } from '../../src';
 
 test('within-stack drag keeps visible, runtime, and saved tab order aligned', async ({
   page,
@@ -380,6 +381,94 @@ test('the child pop-in button returns a stack when popInOnClose is disabled', as
   await expect(page.locator('#layoutSummary')).toContainText('0 pop-outs');
   await expect.poll(() => child.isClosed()).toBe(true);
 });
+
+for (const popInOnClose of [false, true]) {
+  test(`native pop-out Close uses current child closability with popInOnClose=${popInOnClose}`, async ({
+    page,
+  }) => {
+    const runtimeErrors: string[] = [];
+    page.on('pageerror', (error) => runtimeErrors.push(error.message));
+    await page.goto('/');
+    const tabs = [
+      { id: 'a', title: 'A', isClosable: false },
+      { id: 'b', title: 'B', isClosable: true },
+      { id: 'c', title: 'C', isClosable: false },
+    ];
+    await page.locator('#configEditor').fill(
+      JSON.stringify({
+        settings: { popoutWholeStack: true, popInOnClose },
+        root: {
+          type: 'stack',
+          content: tabs.map((tab) => ({
+            ...tab,
+            type: 'component',
+            componentType: 'text',
+            componentState: { text: tab.title },
+          })),
+        },
+      }),
+    );
+    await page.locator('#applyConfigButton').click();
+    const tabsInParent = page.locator('#layoutContainer .lm_tab');
+    await expect(tabsInParent).toHaveText(['A', 'B', 'C']);
+    const [child] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.locator('#layoutContainer .lm_popout').click(),
+    ]);
+    child.on('pageerror', (error) => runtimeErrors.push(error.message));
+    await expect(child.locator('.lm_tab')).toHaveCount(3);
+    await expect(page.locator('#layoutContainer .lm_tab')).toHaveCount(0);
+    await child.reload();
+    await expect(child.locator('.lm_tab')).toHaveCount(3);
+    await expect
+      .poll(() =>
+        child.evaluate(() =>
+          window.strelitApiTestApp.layout.hasEventListener('popIn'),
+        ),
+      )
+      .toBe(true);
+    await child.evaluate(() => {
+      const stack = window.strelitApiTestApp.layout.rootItem!;
+      for (const item of stack.contentItems.slice(1) as ComponentItem[]) {
+        item.container.replaceComponent({
+          type: 'component',
+          componentType: 'text',
+          title: item.title,
+          isClosable: !item.isClosable,
+          componentState: { text: item.title },
+        });
+        if (item.id === 'b') {
+          item.container.stateRequestEvent = () => ({
+            text: 'edited in child',
+          });
+        }
+      }
+    });
+    await child.close({ runBeforeUnload: true });
+    await expect.poll(() => child.isClosed()).toBe(true);
+    await expect(page.locator('#layoutSummary')).toContainText('0 pop-outs');
+    const saved = await page.evaluate(
+      () => window.strelitApiTestApp.layout.saveLayout().root,
+    );
+    const expected = [
+      { id: 'a', isClosable: false, componentState: { text: 'A' } },
+      {
+        id: 'b',
+        isClosable: false,
+        componentState: { text: 'edited in child' },
+      },
+    ];
+    if (popInOnClose) {
+      expected.push({
+        id: 'c',
+        isClosable: true,
+        componentState: { text: 'C' },
+      });
+    }
+    expect(saved).toMatchObject({ type: 'stack', content: expected });
+    expect(runtimeErrors).toEqual([]);
+  });
+}
 
 test('closing the right-hand pop-out restores its original row position', async ({
   page,

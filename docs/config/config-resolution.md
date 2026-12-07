@@ -25,4 +25,9 @@ Invalid or obsolete Golden Layout fields are not migrated by the runtime. Run th
 
 `minifyResolvedLayoutConfig()` and `unminifyResolvedLayoutConfig()` provide compact storage for Strelit resolved configs. Their key map represents the current Strelit schema and is not a compatibility decoder for Golden Layout payloads.
 
-Popout windows pass minified resolved configs through the `strelit-window` URL parameter and restore them through the same Strelit resolver.
+The `strelit-window` URL parameter carries a lookup key. The matching
+`localStorage` entry contains the minified resolved config as JSON, including
+`componentState`. The child reads the key from the URL query string or falls
+back to the hash-route query, then parses, unminifies, and resolves the stored
+configuration. See the [popout guide](../popouts/index.md#browser-storage-and-cleanup)
+for storage and cleanup details.

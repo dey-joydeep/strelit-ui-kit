@@ -3,6 +3,7 @@ import {
   createResolvedPopoutLayoutConfigCopy,
   createResolvedRowOrColumnItemConfigDefault,
   minifyResolvedLayoutConfig,
+  type ResolvedLayoutConfig,
   type ResolvedPopoutLayoutConfig,
   type ResolvedPopoutLayoutConfigWindow,
   type ResolvedRootItemConfig,
@@ -42,9 +43,8 @@ function throwWithPopInCleanupErrors(
  *
  *    - Creating a new configuration with the content item as root element
  *    - Serializing and minifying the configuration
- *    - Opening the current window's URL with the configuration as a GET parameter
- *    - StrelitLayout when opened in the new window will look for the GET parameter
- *      and use it instead of the provided configuration
+ *    - Opening the current window's URL with a browser storage lookup key
+ *    - Loading the stored configuration in the child layout
  * @public
  */
 
@@ -60,7 +60,13 @@ export class BrowserPopout extends EventEmitter {
   /** @internal */
   private readonly _loadListener = () => this.positionWindow();
   /** @internal */
-  private readonly _beforeUnloadListener = () => this._onClose();
+  private readonly _beforeUnloadListener = () => {
+    if (this._closedFinalised) return;
+    if (!this._isClosingOrPoppingIn && !this._layoutManager.isDestroyed) {
+      this.captureCloseSnapshot();
+    }
+    this._onClose();
+  };
   /** Cleans persisted popout state without retaining the owning layout. */
   private _storageCleanupListener: (() => void) | undefined;
   /** @internal */
@@ -69,6 +75,11 @@ export class BrowserPopout extends EventEmitter {
   private _isClosingOrPoppingIn = false;
   /** Whether an explicit close, rather than pop-in, initiated reconciliation. */
   private _closeRequested = false;
+  private _discardRequested = false;
+  private _nestedWindows: Window[] = [];
+  private _closeSnapshotFailed = false;
+  private _capturedBeforeUnload = false;
+  private _capturedUnloadChild: LayoutManager | undefined;
   /** @internal */
   private _closeEventScheduled = false;
   /** Closed child retained because automatic pop-in could not reconstruct it. */
@@ -234,10 +245,16 @@ export class BrowserPopout extends EventEmitter {
     return this._closedWithFailedPopIn;
   }
 
+  /** @internal */
+  get isCloseFinalised(): boolean {
+    return this._closedFinalised;
+  }
+
   /** Releases parent-owned listeners and polling without closing the child window. */
   /** @internal */
   destroy(): void {
     this.clearCheckReadyInterval();
+    this._nestedWindows = [];
     try {
       this.unbindPopInListener();
     } catch (error) {
@@ -250,6 +267,7 @@ export class BrowserPopout extends EventEmitter {
         this._popoutWindow.removeEventListener(
           'beforeunload',
           this._beforeUnloadListener,
+          true,
         );
         if (this._storageKey !== undefined && !this._popoutWindow.closed) {
           const storageCleanupListener = this._storageCleanupListener;
@@ -278,33 +296,62 @@ export class BrowserPopout extends EventEmitter {
   }
 
   /** Performs the to config operation. */
-  toConfig(): ResolvedPopoutLayoutConfig {
+  toConfig(): ResolvedPopoutLayoutConfig;
+  /** @internal Captures a child layout for browser-window closure. */
+  toConfig(forWindowClose: true): ResolvedPopoutLayoutConfig;
+  toConfig(forWindowClose = false): ResolvedPopoutLayoutConfig {
+    const child = this._closedWithFailedPopIn
+      ? undefined
+      : this.tryGetStrelitInstance();
+    return this.captureConfig(child, forWindowClose);
+  }
+
+  private captureConfig(
+    strelitInstance: LayoutManager | undefined,
+    forWindowClose: boolean,
+  ): ResolvedPopoutLayoutConfig {
     if (this._closedWithFailedPopIn) {
       return createResolvedPopoutLayoutConfigCopy(this._config);
     }
-    const strelitInstance = this.tryGetStrelitInstance();
-    if (!this._isInitialised || strelitInstance === undefined) {
+    if (
+      !this._isInitialised ||
+      strelitInstance === undefined ||
+      (forWindowClose && strelitInstance.isDestroyed)
+    ) {
       return createResolvedPopoutLayoutConfigCopy(this._config);
     }
 
-    const strelitInstanceConfig = strelitInstance.saveLayout();
-
-    let left: number | null;
-    let top: number | null;
-    if (this._popoutWindow === null) {
-      left = null;
-      top = null;
-    } else {
-      left = this._popoutWindow.screenX ?? this._popoutWindow.screenLeft;
-      top = this._popoutWindow.screenY ?? this._popoutWindow.screenTop;
+    let strelitInstanceConfig: ResolvedLayoutConfig;
+    try {
+      strelitInstanceConfig = forWindowClose
+        ? strelitInstance.saveLayout((error) =>
+            this.reportAsynchronousError(error),
+          )
+        : strelitInstance.saveLayout();
+    } catch (error) {
+      if (
+        forWindowClose &&
+        strelitInstance.layoutConfig?.settings.closePopoutsOnUnload
+      ) {
+        this._nestedWindows = this.collectNestedWindows(strelitInstance, true);
+      }
+      throw error;
     }
+    this._nestedWindows =
+      strelitInstanceConfig.settings.closePopoutsOnUnload &&
+      strelitInstanceConfig.openPopouts.length > 0
+        ? this.collectNestedWindows(strelitInstance)
+        : [];
 
-    const window: ResolvedPopoutLayoutConfigWindow = {
-      width: strelitInstance.width,
-      height: strelitInstance.height,
-      left,
-      top,
-    };
+    const child = this._popoutWindow;
+    const window: ResolvedPopoutLayoutConfigWindow = forWindowClose
+      ? this._config.window
+      : {
+          width: strelitInstance.width,
+          height: strelitInstance.height,
+          left: child === null ? null : (child.screenX ?? child.screenLeft),
+          top: child === null ? null : (child.screenY ?? child.screenTop),
+        };
 
     const config: ResolvedPopoutLayoutConfig = {
       root: this.withReturnSize(strelitInstanceConfig.root),
@@ -319,6 +366,7 @@ export class BrowserPopout extends EventEmitter {
     };
 
     this._config = createResolvedPopoutLayoutConfigCopy(config);
+    this._closeSnapshotFailed = false;
     return config;
   }
 
@@ -347,8 +395,15 @@ export class BrowserPopout extends EventEmitter {
     return this._popoutWindow;
   }
 
-  /** Performs the close operation. */
-  close(): void {
+  /**
+   * Requests application-owned dismissal of the popout, including any
+   * non-closable tabs. Use {@link BrowserPopout.popIn} to return its content.
+   */
+  close(): void;
+  /** @internal Retains discard intent while the browser completes shutdown. */
+  close(discard: true): void;
+  close(discard = false): void {
+    this._discardRequested ||= discard;
     if (this._popoutWindow === null || this._isClosingOrPoppingIn) {
       return;
     }
@@ -383,14 +438,28 @@ export class BrowserPopout extends EventEmitter {
   }
 
   /**
-   * Returns the popped out item to its original position. If the original
-   * parent isn't available anymore it falls back to the layout's topmost element
+   * Docks the popout content, using a fallback when the original return
+   * location has disappeared. After failed automatic docking, retries the
+   * retained content.
    */
   popIn(): void {
-    if (this._isClosingOrPoppingIn || this._returnMarkerAbandoned) {
+    if (
+      this._isClosingOrPoppingIn ||
+      this._returnMarkerAbandoned ||
+      (this._popoutWindow?.closed && this.hasOpenNestedWindows())
+    ) {
+      return;
+    }
+    if (
+      this._popoutWindow?.closed &&
+      this._nestedWindows.length > 0 &&
+      !this._closedWithFailedPopIn
+    ) {
+      this.reconcileCloseEvent();
       return;
     }
     this._closeRequested = false;
+    this._discardRequested = false;
     this.rollbackPendingPopIn();
     this._isClosingOrPoppingIn = true;
     try {
@@ -420,7 +489,7 @@ export class BrowserPopout extends EventEmitter {
     }
   }
 
-  private popInInternal(): (() => void) | undefined {
+  private popInInternal(fromWindowClose = false): (() => void) | undefined {
     if (this._returnMarkerAbandoned) {
       return undefined;
     }
@@ -431,26 +500,35 @@ export class BrowserPopout extends EventEmitter {
       return undefined;
     }
 
-    const strelitInstance = this._closedWithFailedPopIn
-      ? undefined
-      : this.tryGetStrelitInstance();
-    const strelitInstanceLayoutConfig =
-      strelitInstance !== undefined
-        ? strelitInstance.saveLayout()
-        : this._config;
-    const copiedStrelitLayoutConfig = createResolvedLayoutConfigCopy(
-      strelitInstanceLayoutConfig,
-    );
-    const copiedRoot = this.withReturnSize(copiedStrelitLayoutConfig.root);
+    let config = createResolvedLayoutConfigCopy(this._config);
+    if (!fromWindowClose && !this._closedWithFailedPopIn) {
+      const child = this.tryGetStrelitInstance();
+      if (child !== undefined) {
+        config = createResolvedLayoutConfigCopy(child.saveLayout());
+      }
+    }
+    if (fromWindowClose) {
+      config = {
+        ...config,
+        root: getWindowCloseReturnRoot(
+          config.root,
+          config.settings.closePopoutsOnUnload ? config.openPopouts : [],
+          this._closeSnapshotFailed ||
+            this._layoutManager.layoutConfig.settings.popInOnClose,
+        ),
+        openPopouts: [],
+      };
+    }
+    const copiedRoot = this.withReturnSize(config.root);
     this._config = createResolvedPopoutLayoutConfigCopy({
-      ...copiedStrelitLayoutConfig,
+      ...config,
       root: copiedRoot,
       window: this._config.window,
       parentId: this._config.parentId,
       indexInParent: this._config.indexInParent,
       resolved: true,
     });
-    if (copiedRoot === undefined) {
+    if (copiedRoot === undefined || this.hasReturnedToParent) {
       return undefined;
     }
     const groundItem = this._layoutManager.groundItem;
@@ -458,13 +536,21 @@ export class BrowserPopout extends EventEmitter {
       throw new UnexpectedUndefinedError('BPPIG34972');
     }
     if (this._config.parentId !== null) {
-      parentItem = groundItem.getItemsByPopInParentId(this._config.parentId)[0];
+      parentItem = groundItem.popInParentIds.includes(this._config.parentId)
+        ? groundItem
+        : groundItem.getItemsByPopInParentId(this._config.parentId)[0];
     }
-    const originalParentFound = parentItem !== undefined;
-    if (!this._isInitialised && parentItem !== undefined) {
+    if (this._layoutManager.isPopoutSourceAttached(this)) {
       // A source-item popout remains attached until the child initializes.
       return undefined;
     }
+    if (
+      (parentItem?.isStack && copiedRoot.type !== ItemType.component) ||
+      (parentItem?.isGround && parentItem.contentItems.length !== 0)
+    ) {
+      parentItem = undefined;
+    }
+    const originalParentFound = parentItem !== undefined;
 
     /*
      * Fallback if parentItem is not available. Either add it to the topmost
@@ -478,17 +564,6 @@ export class BrowserPopout extends EventEmitter {
     );
     parentItem = destination.parentItem;
     index = destination.index;
-    if (
-      originalParentFound &&
-      parentItem instanceof RowOrColumn &&
-      index !== undefined
-    ) {
-      index = this._layoutManager.getCurrentReturnIndex(
-        parentItem,
-        index,
-        this,
-      );
-    }
     const { rootItemToWrap, wrapperItem } = destination;
 
     const newContentItem = this.createPopInContentItem(
@@ -503,6 +578,19 @@ export class BrowserPopout extends EventEmitter {
         rootItemToWrap,
         wrapperItem,
         newContentItem,
+      );
+    }
+
+    if (
+      originalParentFound &&
+      parentItem instanceof RowOrColumn &&
+      this._config.indexInParent !== undefined &&
+      this._config.indexInParent !== null
+    ) {
+      index = this._layoutManager.getCurrentReturnIndex(
+        parentItem,
+        this._config.indexInParent,
+        this,
       );
     }
 
@@ -895,7 +983,7 @@ export class BrowserPopout extends EventEmitter {
     this._popoutWindow.addEventListener(
       'beforeunload',
       this._beforeUnloadListener,
-      { passive: true },
+      { capture: true, passive: true },
     );
 
     /**
@@ -1045,6 +1133,16 @@ export class BrowserPopout extends EventEmitter {
       this.reportAsynchronousError(error);
     }
     this._initialisedStrelitInstance = strelitInstance;
+    if (this._popoutWindow !== null) {
+      this._popoutWindow.addEventListener(
+        'beforeunload',
+        this._beforeUnloadListener,
+        {
+          capture: true,
+          passive: true,
+        },
+      );
+    }
     this._popInListener = () => this.popIn();
     strelitInstance.on('popIn', this._popInListener);
     if (isFirstInitialisation) {
@@ -1076,12 +1174,19 @@ export class BrowserPopout extends EventEmitter {
       !this._layoutManager.isDestroyed &&
       !this._isClosingOrPoppingIn &&
       !this._closeRequested &&
-      !this._returnMarkerAbandoned &&
-      this._layoutManager.layoutConfig.settings.popInOnClose
+      !this._discardRequested &&
+      !this._returnMarkerAbandoned
     ) {
       this._isClosingOrPoppingIn = true;
+      this.captureCloseSnapshot();
+      if (this.hasOpenNestedWindows()) {
+        this._isClosingOrPoppingIn = false;
+        this._closeEventScheduled = false;
+        this.startCheckReadyInterval(250);
+        return;
+      }
       try {
-        this.popInInternal();
+        this.popInInternal(true);
         this._closedWithFailedPopIn = false;
       } catch (error) {
         this._closedWithFailedPopIn = true;
@@ -1099,6 +1204,33 @@ export class BrowserPopout extends EventEmitter {
     }
   }
 
+  private captureCloseSnapshot(): void {
+    let child: LayoutManager | undefined;
+    try {
+      child = this.tryGetStrelitInstance();
+    } catch (error) {
+      if (!this._capturedBeforeUnload) {
+        this._closeSnapshotFailed = true;
+        this.reportAsynchronousError(error);
+      }
+      return;
+    }
+    if (
+      this._capturedBeforeUnload &&
+      (child === undefined || child === this._capturedUnloadChild)
+    ) {
+      return;
+    }
+    this._capturedBeforeUnload = true;
+    this._capturedUnloadChild = child;
+    try {
+      this.captureConfig(child, true);
+    } catch (error) {
+      this._closeSnapshotFailed = true;
+      this.reportAsynchronousError(error);
+    }
+  }
+
   private resumeOpenWindow(): void {
     try {
       this.rollbackPendingPopIn();
@@ -1108,6 +1240,9 @@ export class BrowserPopout extends EventEmitter {
     // beforeunload also fires for reloads and navigation. Resume detection
     // when reconciliation confirms that the window is still open.
     this._isClosingOrPoppingIn = false;
+    this._closeRequested = false;
+    this._capturedBeforeUnload = false;
+    this._capturedUnloadChild = undefined;
     if (!this._layoutManager.isDestroyed) {
       this.startCheckReadyInterval(this._isInitialised ? 250 : 10);
     }
@@ -1119,6 +1254,7 @@ export class BrowserPopout extends EventEmitter {
     }
     this._closedFinalised = true;
     this._pendingPopInRollback = undefined;
+    this._nestedWindows = [];
     this._closeRequested = false;
     if (!this._layoutManager.isDestroyed) {
       try {
@@ -1203,6 +1339,37 @@ export class BrowserPopout extends EventEmitter {
     }
   }
 
+  private hasOpenNestedWindows(): boolean {
+    return this._nestedWindows.some((window) => !window.closed);
+  }
+
+  private collectNestedWindows(
+    child: LayoutManager,
+    returnWholeRoot = this._layoutManager.layoutConfig.settings.popInOnClose,
+  ): Window[] {
+    const windows: Window[] = [];
+    for (const popout of child.openPopouts ?? []) {
+      windows.push(...popout._nestedWindows);
+      try {
+        const window = popout.getWindow();
+        const config = popout._config;
+        if (
+          !window.closed &&
+          getWindowCloseReturnRoot(
+            config.root,
+            config.settings.closePopoutsOnUnload ? config.openPopouts : [],
+            returnWholeRoot,
+          ) !== undefined
+        ) {
+          windows.push(window);
+        }
+      } catch {
+        // A blocked or inaccessible descendant cannot provide more handles.
+      }
+    }
+    return windows;
+  }
+
   private unbindPopInListener(): void {
     let cleanupError: unknown;
     if (
@@ -1247,6 +1414,90 @@ export class BrowserPopout extends EventEmitter {
       throw error;
     }
   }
+}
+
+function selectReturnContent(
+  root: ResolvedRootItemConfig | undefined,
+  returnWholeRoot: boolean,
+  consumedMarkers: ReadonlySet<string>,
+): ResolvedRootItemConfig | undefined {
+  if (root === undefined) return undefined;
+  const popInParentIds = root.popInParentIds?.filter(
+    (id) => !consumedMarkers.has(id),
+  );
+  switch (root.type) {
+    case ItemType.component:
+      return returnWholeRoot || !root.isClosable
+        ? { ...root, popInParentIds }
+        : undefined;
+    case ItemType.stack: {
+      const content = returnWholeRoot
+        ? root.content
+        : root.content.filter((item) => !item.isClosable);
+      if (!returnWholeRoot && content.length === 0) return undefined;
+      const activeItem =
+        root.activeItemIndex === undefined
+          ? undefined
+          : root.content[root.activeItemIndex];
+      return {
+        ...root,
+        popInParentIds,
+        content,
+        activeItemIndex: returnWholeRoot
+          ? root.activeItemIndex
+          : activeItem === undefined
+            ? 0
+            : Math.max(0, content.indexOf(activeItem)),
+      };
+    }
+    case ItemType.row:
+    case ItemType.column: {
+      const content = root.content.flatMap((child) => {
+        const retained = selectReturnContent(
+          child,
+          returnWholeRoot,
+          consumedMarkers,
+        );
+        return retained === undefined ? [] : [retained];
+      });
+      return !returnWholeRoot && content.length === 0
+        ? undefined
+        : { ...root, popInParentIds, content };
+    }
+  }
+}
+
+function getWindowCloseReturnRoot(
+  root: ResolvedRootItemConfig | undefined,
+  openPopouts: readonly ResolvedPopoutLayoutConfig[],
+  returnWholeRoot: boolean,
+): ResolvedRootItemConfig | undefined {
+  const roots: ResolvedRootItemConfig[] = [];
+  const consumedMarkers = new Set(
+    openPopouts.flatMap(({ parentId }) =>
+      typeof parentId === 'string' ? [parentId] : [],
+    ),
+  );
+  const retainedRoot = selectReturnContent(
+    root,
+    returnWholeRoot,
+    consumedMarkers,
+  );
+  if (retainedRoot !== undefined) roots.push(retainedRoot);
+  for (const popout of openPopouts) {
+    const retained = getWindowCloseReturnRoot(
+      popout.root,
+      popout.settings.closePopoutsOnUnload ? popout.openPopouts : [],
+      returnWholeRoot,
+    );
+    if (retained !== undefined) roots.push(retained);
+  }
+  return roots.length > 1
+    ? {
+        ...createResolvedRowOrColumnItemConfigDefault(ItemType.row),
+        content: roots,
+      }
+    : roots[0];
 }
 
 function isCrossOriginAccessError(error: unknown): boolean {
