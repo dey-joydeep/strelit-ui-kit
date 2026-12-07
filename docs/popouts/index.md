@@ -40,8 +40,8 @@ latest available component closability from the child.
 
 Strelit tries the original return location first and can dock into an empty
 parent. When a child closes its own popouts on unload, their available
-configurations also participate in the return. Strelit waits for any of those
-windows it can still see open before docking. If automatic docking fails,
+configurations also participate in the return. Strelit waits for open nested
+windows whose contents will be returned. If automatic docking fails,
 the parent reports the error and retains
 the return configuration. Use `BrowserPopout.popIn()` to retry. The return can
 use the last cached configuration if the child is inaccessible. If a snapshot
@@ -54,7 +54,7 @@ A browser crash that destroys both windows also destroys the live workspace.
 
 The Dock button returns the full popout. In-layout tab and stack Close
 controls follow the current closability rules. In a child with one returnable
-stack, using Close on that stack or on its last closable tab docks it.
+stack, closing its sole remaining tab docks it if the tab is closable.
 Application code can explicitly remove content with `ContentItem.remove()` or
 dismiss popouts with `BrowserPopout.close()` and
 `LayoutManager.closeAllOpenPopouts()`. If individual dismissal leaves the
@@ -78,8 +78,9 @@ UI preferences or non-sensitive identifiers there and fetch protected data
 through your application's authenticated API.
 
 The entry stays available across child reloads. Strelit removes it when the
-browser blocks the window or when Strelit detects that the window has closed,
-including after a successful pop-in. If a child survives disposal of the
+browser blocks the window or when it finishes handling window closure,
+including after a successful pop-in. A failed automatic return keeps the entry
+available for cleanup after a retry. If a child survives disposal of the
 parent layout, Strelit can use a detached listener to clean up after the child
 closes. An interrupted session can leave the entry in browser storage longer
 than the lifetime of the window.

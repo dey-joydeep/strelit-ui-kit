@@ -1430,36 +1430,108 @@ export class BrowserPopout extends EventEmitter {
   }
 }
 
-function selectReturnContent(
-  root: ResolvedRootItemConfig | undefined,
-  returnWholeRoot: boolean,
-  consumedMarkers: ReadonlySet<string>,
-): ResolvedRootItemConfig | undefined {
-  if (root === undefined) return undefined;
-  const popInParentIds = root.popInParentIds?.filter(
-    (id) => !consumedMarkers.has(id),
-  );
+type NestedReturn = {
+  root: ResolvedRootItemConfig | undefined;
+  index: number;
+  placed: boolean;
+};
+
+function insertNestedReturns<T extends ResolvedRootItemConfig>(
+  children: readonly T[],
+  returns: readonly NestedReturn[],
+  accept: (item: ResolvedRootItemConfig) => T | undefined,
+): T[] {
+  const content = [...children];
+  let skipped = 0;
+  let minimumIndex = 0;
+  for (const nested of returns) {
+    if (nested.placed) continue;
+    const child = nested.root === undefined ? undefined : accept(nested.root);
+    if (child === undefined) {
+      skipped++;
+      continue;
+    }
+    const index = Math.min(
+      content.length,
+      Math.max(minimumIndex, nested.index - skipped),
+    );
+    content.splice(index, 0, child);
+    minimumIndex = index + 1;
+    nested.placed = true;
+  }
+  return content;
+}
+
+function restoreNestedReturnLocations(
+  root: ResolvedRootItemConfig,
+  returnsByMarker: ReadonlyMap<string, NestedReturn>,
+): ResolvedRootItemConfig {
+  const popInParentIds: string[] = [];
+  const returns: NestedReturn[] = [];
+  for (const marker of root.popInParentIds ?? []) {
+    const nested = returnsByMarker.get(marker);
+    if (nested === undefined) {
+      popInParentIds.push(marker);
+    } else if (!nested.placed) {
+      returns.push(nested);
+    }
+  }
+  returns.sort((a, b) => a.index - b.index);
   switch (root.type) {
     case ItemType.component:
-      return returnWholeRoot || !root.isClosable
-        ? { ...root, popInParentIds }
-        : undefined;
+      return { ...root, popInParentIds };
     case ItemType.stack: {
-      const content = returnWholeRoot
-        ? root.content
-        : root.content.filter((item) => !item.isClosable);
-      if (!returnWholeRoot && content.length === 0) return undefined;
+      const active =
+        root.activeItemIndex === undefined
+          ? undefined
+          : root.content[root.activeItemIndex];
+      const content = insertNestedReturns(root.content, returns, (item) =>
+        item.type === ItemType.component ? item : undefined,
+      );
+      return {
+        ...root,
+        popInParentIds,
+        content,
+        activeItemIndex:
+          content.length === 0
+            ? undefined
+            : active === undefined
+              ? 0
+              : content.indexOf(active),
+      };
+    }
+    case ItemType.row:
+    case ItemType.column: {
+      const children = root.content.map((child) =>
+        restoreNestedReturnLocations(child, returnsByMarker),
+      );
+      return {
+        ...root,
+        popInParentIds,
+        content: insertNestedReturns(children, returns, (item) => item),
+      };
+    }
+  }
+}
+
+function selectProtectedTabs(
+  root: ResolvedRootItemConfig,
+): ResolvedRootItemConfig | undefined {
+  switch (root.type) {
+    case ItemType.component:
+      return root.isClosable ? undefined : root;
+    case ItemType.stack: {
+      const content = root.content.filter((item) => !item.isClosable);
+      if (content.length === 0) return undefined;
       const activeItem =
         root.activeItemIndex === undefined
           ? undefined
           : root.content[root.activeItemIndex];
       return {
         ...root,
-        popInParentIds,
         content,
-        activeItemIndex: returnWholeRoot
-          ? root.activeItemIndex
-          : activeItem === undefined
+        activeItemIndex:
+          activeItem === undefined
             ? 0
             : Math.max(0, content.indexOf(activeItem)),
       };
@@ -1467,16 +1539,10 @@ function selectReturnContent(
     case ItemType.row:
     case ItemType.column: {
       const content = root.content.flatMap((child) => {
-        const retained = selectReturnContent(
-          child,
-          returnWholeRoot,
-          consumedMarkers,
-        );
+        const retained = selectProtectedTabs(child);
         return retained === undefined ? [] : [retained];
       });
-      return !returnWholeRoot && content.length === 0
-        ? undefined
-        : { ...root, popInParentIds, content };
+      return content.length === 0 ? undefined : { ...root, content };
     }
   }
 }
@@ -1486,25 +1552,35 @@ function getWindowCloseReturnRoot(
   openPopouts: readonly ResolvedPopoutLayoutConfig[],
   returnWholeRoot: boolean,
 ): ResolvedRootItemConfig | undefined {
-  const roots: ResolvedRootItemConfig[] = [];
-  const consumedMarkers = new Set(
-    openPopouts.flatMap(({ parentId }) =>
-      typeof parentId === 'string' ? [parentId] : [],
-    ),
-  );
-  const retainedRoot = selectReturnContent(
-    root,
-    returnWholeRoot,
-    consumedMarkers,
-  );
-  if (retainedRoot !== undefined) roots.push(retainedRoot);
+  const nestedReturns: NestedReturn[] = [];
+  const returnsByMarker = new Map<string, NestedReturn>();
   for (const popout of openPopouts) {
-    const retained = getWindowCloseReturnRoot(
-      popout.root,
-      popout.settings.closePopoutsOnUnload ? popout.openPopouts : [],
-      returnWholeRoot,
-    );
-    if (retained !== undefined) roots.push(retained);
+    const nested: NestedReturn = {
+      root: getWindowCloseReturnRoot(
+        popout.root,
+        popout.settings.closePopoutsOnUnload ? popout.openPopouts : [],
+        returnWholeRoot,
+      ),
+      index: popout.indexInParent ?? Infinity,
+      placed: false,
+    };
+    nestedReturns.push(nested);
+    if (typeof popout.parentId === 'string') {
+      returnsByMarker.set(popout.parentId, nested);
+    }
+  }
+  const restoredRoot =
+    root === undefined || returnsByMarker.size === 0
+      ? root
+      : restoreNestedReturnLocations(root, returnsByMarker);
+  const retainedRoot =
+    restoredRoot === undefined || returnWholeRoot
+      ? restoredRoot
+      : selectProtectedTabs(restoredRoot);
+  const roots: ResolvedRootItemConfig[] =
+    retainedRoot === undefined ? [] : [retainedRoot];
+  for (const nested of nestedReturns) {
+    if (!nested.placed && nested.root !== undefined) roots.push(nested.root);
   }
   return roots.length > 1
     ? {

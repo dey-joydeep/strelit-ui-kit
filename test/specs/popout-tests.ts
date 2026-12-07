@@ -391,10 +391,28 @@ describe('BrowserPopout functionality (item.popout())', function () {
           saveLayout: () =>
             resolveLayoutConfig({
               root: {
-                type: 'component',
-                id: 'cross-origin-return',
-                isClosable: false,
-                componentType: 'testComponent',
+                type: 'stack',
+                id: 'original-nested-stack',
+                popInParentIds: ['nested-return-location'],
+                content: [
+                  {
+                    type: 'component',
+                    id: 'cross-origin-return',
+                    isClosable: false,
+                    componentType: 'testComponent',
+                  },
+                  {
+                    type: 'component',
+                    id: 'closable-middle',
+                    componentType: 'testComponent',
+                  },
+                  {
+                    type: 'component',
+                    id: 'cross-origin-return-later',
+                    isClosable: false,
+                    componentType: 'testComponent',
+                  },
+                ],
               },
               openPopouts: [
                 {
@@ -405,7 +423,8 @@ describe('BrowserPopout functionality (item.popout())', function () {
                     componentType: 'testComponent',
                     componentState: { selection: 'latest' },
                   },
-                  parentId: null,
+                  parentId: 'nested-return-location',
+                  indexInParent: 2,
                 },
               ],
             }),
@@ -479,6 +498,13 @@ describe('BrowserPopout functionality (item.popout())', function () {
           layout.findFirstComponentItemById('cross-origin-return'),
         ).toBeDefined();
         const nested = layout.findFirstComponentItemById('nested-protected');
+        expect(nested?.parent?.id).toBe('original-nested-stack');
+        expect(nested?.parent?.contentItems.map((item) => item.id)).toEqual([
+          'cross-origin-return',
+          ...(popInOnClose ? ['closable-middle'] : []),
+          'nested-protected',
+          'cross-origin-return-later',
+        ]);
         expect(nested?.toConfig()).toMatchObject({
           isClosable: false,
           componentState: { selection: 'latest' },
