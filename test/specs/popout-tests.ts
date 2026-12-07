@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  expectTypeOf,
+  it,
+  vi,
+} from 'vitest';
 import {
   ComponentContainer,
   StrelitLayout,
@@ -8,10 +16,100 @@ import {
   resolveLayoutConfig,
   createLayoutConfigFromResolved,
   minifyResolvedLayoutConfig,
+  type BrowserPopout,
+  type LayoutManager,
+  type ResolvedLayoutConfig,
 } from '../../src';
 import { RowOrColumn } from '../../src/ts/items/row-or-column';
 
+function saveMockLayoutForPopout(this: {
+  saveLayout(): ResolvedLayoutConfig;
+}): ResolvedLayoutConfig {
+  return this.saveLayout();
+}
+
 describe('BrowserPopout functionality (item.popout())', function () {
+  it('keeps the zero-argument public signatures in the TypeScript source entry point', () => {
+    expectTypeOf<Parameters<BrowserPopout['close']>>().toEqualTypeOf<[]>();
+    expectTypeOf<Parameters<BrowserPopout['toConfig']>>().toEqualTypeOf<[]>();
+    expectTypeOf<Parameters<LayoutManager['saveLayout']>>().toEqualTypeOf<[]>();
+  });
+
+  it('keeps a protected component open on a direct close call', () => {
+    layout.loadLayout({
+      root: {
+        type: 'component',
+        id: 'protected-direct-close',
+        componentType: 'testComponent',
+        isClosable: false,
+      },
+    });
+    const component = layout.findFirstComponentItemById(
+      'protected-direct-close',
+    )!;
+    component.close();
+    expect(layout.findFirstComponentItemById(component.id)).toBe(component);
+    component.remove();
+    expect(layout.findFirstComponentItemById(component.id)).toBeUndefined();
+  });
+
+  it.each([true, false])(
+    'uses the cached snapshot for a parent save during child capture (unload=%s)',
+    (dispatchUnload) => {
+      vi.useFakeTimers();
+      const child = new StrelitLayout(document.createElement('div'));
+      child.registerComponentFactoryFunction('testComponent', () => undefined);
+      let beforeUnload: (() => void) | undefined;
+      const mockWindow = {
+        closed: false,
+        __strelitInstance: child,
+        addEventListener: (name: string, listener: () => void) => {
+          if (name === 'beforeunload') beforeUnload = listener;
+        },
+        removeEventListener: vi.fn(),
+      };
+      vi.spyOn(window, 'open').mockReturnValue(mockWindow as unknown as Window);
+      const component = {
+        type: 'component',
+        id: 'reentrant-snapshot',
+        componentType: 'testComponent',
+        isClosable: false,
+        componentState: { source: 'initial' },
+      } as const;
+      try {
+        layout.loadLayout({ openPopouts: [{ root: component }] });
+        child.loadLayout({ root: component });
+        vi.advanceTimersByTime(10);
+        const container = child.findFirstComponentItemById(
+          component.id,
+        )!.container;
+        const state = vi.fn(() => {
+          if (state.mock.calls.length === 1) {
+            expect(layout.saveLayout().openPopouts[0].root).toMatchObject({
+              componentState: { source: 'initial' },
+            });
+          }
+          return { source: 'child' };
+        });
+        container.stateRequestEvent = state;
+
+        if (dispatchUnload) beforeUnload?.();
+        mockWindow.closed = true;
+        vi.advanceTimersByTime(350);
+
+        expect(state).toHaveBeenCalledOnce();
+        expect(
+          layout.findFirstComponentItemById(component.id)?.toConfig(),
+        ).toMatchObject({
+          componentState: { source: 'child' },
+        });
+      } finally {
+        child.destroy();
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('keeps current closability and other state when a child state callback fails during closure', () => {
     layout.loadLayout({
       root: {
@@ -42,7 +140,9 @@ describe('BrowserPopout functionality (item.popout())', function () {
     const reportStateError = vi.fn();
 
     expect(() => layout.saveLayout()).toThrow(stateError);
-    expect(layout.saveLayout(reportStateError).root?.content).toMatchObject([
+    expect(
+      layout.saveLayoutForPopout(reportStateError).root?.content,
+    ).toMatchObject([
       { id: 'unreadable', componentState: { cached: true } },
       {
         id: 'protected',
@@ -287,6 +387,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
               },
             ];
           },
+          saveLayoutForPopout: saveMockLayoutForPopout,
           saveLayout: () =>
             resolveLayoutConfig({
               root: {
@@ -832,6 +933,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
         closeWindow: vi.fn(),
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -892,6 +994,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
         isInitialised: true,
         on: vi.fn(),
         off: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -981,6 +1084,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
         closeWindow: vi.fn(),
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -998,6 +1102,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
         ...windowFixture,
         __strelitInstance: {
           ...childLayout,
+          saveLayoutForPopout: saveMockLayoutForPopout,
           saveLayout: () =>
             resolveLayoutConfig({
               root: {
@@ -1253,6 +1358,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       const childLayout = {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -1792,6 +1898,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
     const closeWindow = vi.fn();
     const childLayout = {
       isInitialised: false,
+      saveLayoutForPopout: saveMockLayoutForPopout,
       saveLayout: () =>
         resolveLayoutConfig({
           root: {
@@ -1895,6 +2002,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       const childLayout = {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -2000,6 +2108,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
     const childLayout = {
       isInitialised: true,
       on: vi.fn(),
+      saveLayoutForPopout: saveMockLayoutForPopout,
       saveLayout: () =>
         resolveLayoutConfig({
           root: {
@@ -2098,6 +2207,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
         const childLayout = {
           isInitialised: true,
           on: vi.fn(),
+          saveLayoutForPopout: saveMockLayoutForPopout,
           saveLayout: () =>
             resolveLayoutConfig({
               root: {
@@ -2187,6 +2297,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       const childLayout = {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -2260,6 +2371,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       const childLayout = {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -2339,6 +2451,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       const childLayout = {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -2408,6 +2521,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       const childLayout = {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -2494,6 +2608,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       const childLayout = {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -2594,6 +2709,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       const childLayout = {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -2670,6 +2786,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
     const closeWindow = vi.fn();
     const childLayout = {
       isInitialised: false,
+      saveLayoutForPopout: saveMockLayoutForPopout,
       saveLayout: () =>
         resolveLayoutConfig({
           root: {
@@ -2751,6 +2868,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       const setItem = vi.spyOn(Storage.prototype, 'setItem');
       const childLayout = {
         isInitialised: false,
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -2838,6 +2956,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       __strelitInstance: {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () => resolveLayoutConfig({}),
         closeWindow: () => {
           closeWindow();
@@ -2889,6 +3008,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       const childLayout = {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -2978,6 +3098,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
         const childLayout = {
           isInitialised: true,
           on: vi.fn(),
+          saveLayoutForPopout: saveMockLayoutForPopout,
           saveLayout: () =>
             resolveLayoutConfig({
               root: {
@@ -3042,6 +3163,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
           beforeUnload?.();
           mockWindow.__strelitInstance = {
             ...childLayout,
+            saveLayoutForPopout: saveMockLayoutForPopout,
             saveLayout: () =>
               resolveLayoutConfig({
                 root: {

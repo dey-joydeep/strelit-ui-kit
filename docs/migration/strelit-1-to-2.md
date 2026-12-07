@@ -53,6 +53,10 @@ resolve `header.popout` to `false` continue to hide that control.
 
 ## Major-release review
 
+`ComponentItem.close()` now honors `isClosable: false`. If your application
+intentionally removes protected components through that method in 1.x, call
+`ContentItem.remove()` for those explicit removals in 2.0.
+
 Browser-window Close now returns non-closable tabs to the live parent even
 when `popInOnClose` is `false`. In a mixed stack that setting dismisses
 closable tabs and preserves the protected tabs in their relative order.

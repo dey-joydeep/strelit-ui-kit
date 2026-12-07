@@ -79,6 +79,7 @@ export class BrowserPopout extends EventEmitter {
   private _nestedWindows: Window[] = [];
   private _closeSnapshotFailed = false;
   private _capturedBeforeUnload = false;
+  private _capturingConfig = false;
   private _capturedUnloadChild: LayoutManager | undefined;
   /** @internal */
   private _closeEventScheduled = false;
@@ -296,13 +297,20 @@ export class BrowserPopout extends EventEmitter {
   }
 
   /** Performs the to config operation. */
-  toConfig(): ResolvedPopoutLayoutConfig;
+  toConfig(): ResolvedPopoutLayoutConfig {
+    return this.readConfig(false);
+  }
+
   /** @internal Captures a child layout for browser-window closure. */
-  toConfig(forWindowClose: true): ResolvedPopoutLayoutConfig;
-  toConfig(forWindowClose = false): ResolvedPopoutLayoutConfig {
-    const child = this._closedWithFailedPopIn
-      ? undefined
-      : this.tryGetStrelitInstance();
+  captureConfigForClose(): ResolvedPopoutLayoutConfig {
+    return this.readConfig(true);
+  }
+
+  private readConfig(forWindowClose: boolean): ResolvedPopoutLayoutConfig {
+    const child =
+      this._closedWithFailedPopIn || this._capturingConfig
+        ? undefined
+        : this.tryGetStrelitInstance();
     return this.captureConfig(child, forWindowClose);
   }
 
@@ -315,6 +323,7 @@ export class BrowserPopout extends EventEmitter {
     }
     if (
       !this._isInitialised ||
+      this._capturingConfig ||
       strelitInstance === undefined ||
       (forWindowClose && strelitInstance.isDestroyed)
     ) {
@@ -322,9 +331,10 @@ export class BrowserPopout extends EventEmitter {
     }
 
     let strelitInstanceConfig: ResolvedLayoutConfig;
+    this._capturingConfig = true;
     try {
       strelitInstanceConfig = forWindowClose
-        ? strelitInstance.saveLayout((error) =>
+        ? strelitInstance.saveLayoutForPopout((error) =>
             this.reportAsynchronousError(error),
           )
         : strelitInstance.saveLayout();
@@ -336,6 +346,8 @@ export class BrowserPopout extends EventEmitter {
         this._nestedWindows = this.collectNestedWindows(strelitInstance, true);
       }
       throw error;
+    } finally {
+      this._capturingConfig = false;
     }
     this._nestedWindows =
       strelitInstanceConfig.settings.closePopoutsOnUnload &&
@@ -395,15 +407,17 @@ export class BrowserPopout extends EventEmitter {
     return this._popoutWindow;
   }
 
+  /** @internal Retains discard intent while the browser completes shutdown. */
+  static closeForDiscard(popout: BrowserPopout): void {
+    popout._discardRequested = true;
+    popout.close();
+  }
+
   /**
    * Requests application-owned dismissal of the popout, including any
    * non-closable tabs. Use {@link BrowserPopout.popIn} to return its content.
    */
-  close(): void;
-  /** @internal Retains discard intent while the browser completes shutdown. */
-  close(discard: true): void;
-  close(discard = false): void {
-    this._discardRequested ||= discard;
+  close(): void {
     if (this._popoutWindow === null || this._isClosingOrPoppingIn) {
       return;
     }

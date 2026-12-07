@@ -943,10 +943,20 @@ export abstract class LayoutManager extends EventEmitter {
    * @returns StrelitLayout configuration
    * @throws Error when the layout is not initialised or an internal component drag has temporarily detached an item.
    */
-  saveLayout(): ResolvedLayoutConfig;
+  saveLayout(): ResolvedLayoutConfig {
+    return this.saveLayoutInternal();
+  }
+
   /** @internal Allows a popout snapshot to retain the layout if component state cannot be read. */
-  saveLayout(onStateError: (error: unknown) => void): ResolvedLayoutConfig;
-  saveLayout(onStateError?: (error: unknown) => void): ResolvedLayoutConfig {
+  saveLayoutForPopout(
+    onStateError: (error: unknown) => void,
+  ): ResolvedLayoutConfig {
+    return this.saveLayoutInternal(onStateError);
+  }
+
+  private saveLayoutInternal(
+    onStateError?: (error: unknown) => void,
+  ): ResolvedLayoutConfig {
     if (!this._isInitialised) {
       throw new Error("Can't create config, layout not yet initialised");
     } else {
@@ -1025,7 +1035,7 @@ export abstract class LayoutManager extends EventEmitter {
       }
       if (!this.isPopoutSourceAttached(element)) {
         openPopouts.push(
-          forWindowClose ? element.toConfig(true) : element.toConfig(),
+          forWindowClose ? element.captureConfigForClose() : element.toConfig(),
         );
       }
     }
@@ -1964,7 +1974,7 @@ export abstract class LayoutManager extends EventEmitter {
     failedPopouts: BrowserPopout[],
   ): { failed: boolean; error?: unknown } {
     try {
-      element.close(true);
+      BrowserPopout.closeForDiscard(element);
     } catch (error) {
       failedPopouts.push(element);
       return { failed: true, error };

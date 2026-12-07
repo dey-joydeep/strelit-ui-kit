@@ -36,11 +36,13 @@ export class BrowserPopout extends EventEmitter {
     constructor(config: ResolvedPopoutLayoutConfig, initialWindowSize: Rect, layoutManager: LayoutManager);
     // @internal (undocumented)
     abandonReturnMarker(): void;
-    close(): void;
     // @internal
-    close(discard: true): void;
+    captureConfigForClose(): ResolvedPopoutLayoutConfig;
+    close(): void;
     // @internal (undocumented)
     get closedWithFailedPopIn(): boolean;
+    // @internal
+    static closeForDiscard(popout: BrowserPopout): void;
     // @internal (undocumented)
     destroy(): void;
     getStrelitInstance(): LayoutManager;
@@ -65,8 +67,6 @@ export class BrowserPopout extends EventEmitter {
     // @internal (undocumented)
     get returnParentId(): string | null | undefined;
     toConfig(): ResolvedPopoutLayoutConfig;
-    // @internal
-    toConfig(forWindowClose: true): ResolvedPopoutLayoutConfig;
 }
 
 // @public
@@ -943,7 +943,7 @@ export abstract class LayoutManager extends EventEmitter {
     get rootItem(): ContentItem | undefined;
     saveLayout(): ResolvedLayoutConfig;
     // @internal
-    saveLayout(onStateError: (error: unknown) => void): ResolvedLayoutConfig;
+    saveLayoutForPopout(onStateError: (error: unknown) => void): ResolvedLayoutConfig;
     // @internal
     setFocusedComponentItem(item: ComponentItem | undefined, suppressEvents?: boolean): void;
     // @internal

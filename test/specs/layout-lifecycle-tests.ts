@@ -503,6 +503,9 @@ describe('layout lifecycle', () => {
       __strelitInstance: {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout() {
+          return this.saveLayout();
+        },
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
