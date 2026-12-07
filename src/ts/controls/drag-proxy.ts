@@ -135,6 +135,16 @@ export class DragProxy extends EventEmitter {
     this.onDrop(true);
   }
 
+  /** Whether rollback has returned the component to the live layout. @internal */
+  get isComponentAttached(): boolean {
+    const parent = this._componentItem.parent;
+    return (
+      parent !== null &&
+      parent.contentItems.includes(this._componentItem) &&
+      this.isParentAttached(parent)
+    );
+  }
+
   /** Create Stack-like structure to contain the dragged component */
   private createDragProxyElements(initialX: number, initialY: number): void {
     this._element = document.createElement('div');

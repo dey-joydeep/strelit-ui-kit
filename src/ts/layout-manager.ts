@@ -952,8 +952,14 @@ export abstract class LayoutManager extends EventEmitter {
     onStateError: (error: unknown) => void,
     onNestedSnapshotFailure: () => void,
   ): ResolvedLayoutConfig {
-    if (this._internalComponentDragActive) {
-      this._activeDragProxy?.cancel();
+    const drag = this._activeDragProxy;
+    if (this._internalComponentDragActive && drag !== undefined) {
+      try {
+        drag.cancel();
+      } catch (error) {
+        if (!drag.isComponentAttached) throw error;
+        onStateError(error);
+      }
     }
     return this.saveLayoutInternal(onStateError, onNestedSnapshotFailure);
   }

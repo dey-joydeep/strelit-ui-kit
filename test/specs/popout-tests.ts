@@ -34,6 +34,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
     'outer drag',
     'inner drag',
     'inner failure',
+    'outer drag focus throws',
     'outer drag after sibling close',
   ] as const)(
     'returns protected content during browser Close with %s',
@@ -129,6 +130,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
           const draggingLayout = dragOwner === 'outer' ? outer : inner;
           const draggingItem =
             draggingLayout.findFirstComponentItemById(dragOwner)!;
+          if (scenario === 'outer drag focus throws') draggingItem.focus();
           draggingLayout.startComponentDrag(
             0,
             0,
@@ -136,6 +138,11 @@ describe('BrowserPopout functionality (item.popout())', function () {
             draggingItem,
             draggingItem.parent!,
           );
+          if (scenario === 'outer drag focus throws') {
+            draggingItem.on('focus', () => {
+              throw failure;
+            });
+          }
           expect(() => draggingLayout.saveLayout()).toThrow(
             /internal component drag/,
           );
@@ -149,7 +156,10 @@ describe('BrowserPopout functionality (item.popout())', function () {
         outerWindow.closed = true;
         vi.advanceTimersByTime(350);
 
-        if (scenario === 'inner failure') {
+        if (
+          scenario === 'inner failure' ||
+          scenario === 'outer drag focus throws'
+        ) {
           expect(reportError).toHaveBeenCalledExactlyOnceWith(failure);
         } else {
           expect(reportError).not.toHaveBeenCalled();
