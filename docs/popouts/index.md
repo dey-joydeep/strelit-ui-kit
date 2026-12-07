@@ -48,8 +48,10 @@ the return configuration. Use `BrowserPopout.popIn()` to retry. The return can
 use the last cached configuration if the child is inaccessible. If a snapshot
 fails, Strelit reports the error. A failing component state callback falls
 back to that component's stored state while retaining current closability and
-the rest of the snapshot. If the entire snapshot fails, Strelit returns the
-full cached content to preserve tabs whose current closability is uncertain.
+the rest of the snapshot. Strelit rolls back an active tab drag in the closing
+layout before capturing its state. If a layout snapshot fails, Strelit retains
+its cached content and uses conservative docking to preserve tabs whose
+current closability is uncertain.
 Changes made after the last successful snapshot can be lost.
 A browser crash that destroys both windows also destroys the live workspace.
 

@@ -302,8 +302,19 @@ export class BrowserPopout extends EventEmitter {
   }
 
   /** @internal Captures a child layout for browser-window closure. */
-  captureConfigForClose(): ResolvedPopoutLayoutConfig {
-    return this.readConfig(true);
+  captureConfigForClose(
+    onSnapshotFailure: () => void,
+  ): ResolvedPopoutLayoutConfig {
+    let config: ResolvedPopoutLayoutConfig;
+    try {
+      config = this.readConfig(true);
+    } catch (error) {
+      this._closeSnapshotFailed = true;
+      this.reportAsynchronousError(error);
+      config = createResolvedPopoutLayoutConfigCopy(this._config);
+    }
+    if (this._closeSnapshotFailed) onSnapshotFailure();
+    return config;
   }
 
   private readConfig(forWindowClose: boolean): ResolvedPopoutLayoutConfig {
@@ -331,11 +342,15 @@ export class BrowserPopout extends EventEmitter {
     }
 
     let strelitInstanceConfig: ResolvedLayoutConfig;
+    let nestedSnapshotFailed = false;
     this._capturingConfig = true;
     try {
       strelitInstanceConfig = forWindowClose
-        ? strelitInstance.saveLayoutForPopout((error) =>
-            this.reportAsynchronousError(error),
+        ? strelitInstance.saveLayoutForPopout(
+            (error) => this.reportAsynchronousError(error),
+            () => {
+              nestedSnapshotFailed = true;
+            },
           )
         : strelitInstance.saveLayout();
     } catch (error) {
@@ -352,7 +367,11 @@ export class BrowserPopout extends EventEmitter {
     this._nestedWindows =
       strelitInstanceConfig.settings.closePopoutsOnUnload &&
       strelitInstanceConfig.openPopouts.length > 0
-        ? this.collectNestedWindows(strelitInstance)
+        ? this.collectNestedWindows(
+            strelitInstance,
+            nestedSnapshotFailed ||
+              this._layoutManager.layoutConfig.settings.popInOnClose,
+          )
         : [];
 
     const child = this._popoutWindow;
@@ -378,7 +397,7 @@ export class BrowserPopout extends EventEmitter {
     };
 
     this._config = createResolvedPopoutLayoutConfigCopy(config);
-    this._closeSnapshotFailed = false;
+    this._closeSnapshotFailed = nestedSnapshotFailed;
     return config;
   }
 

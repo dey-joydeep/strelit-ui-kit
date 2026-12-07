@@ -21,6 +21,7 @@ import {
   type ResolvedLayoutConfig,
 } from '../../src';
 import { RowOrColumn } from '../../src/ts/items/row-or-column';
+import { DragListener } from '../../src/ts/utils/drag-listener';
 
 function saveMockLayoutForPopout(this: {
   saveLayout(): ResolvedLayoutConfig;
@@ -29,6 +30,146 @@ function saveMockLayoutForPopout(this: {
 }
 
 describe('BrowserPopout functionality (item.popout())', function () {
+  it.each([
+    'outer drag',
+    'inner drag',
+    'inner failure',
+    'outer drag after sibling close',
+  ] as const)(
+    'returns protected content during browser Close with %s',
+    (scenario) => {
+      vi.useFakeTimers();
+      const outer = new StrelitLayout(document.createElement('div'));
+      const inner = new StrelitLayout(document.createElement('div'));
+      const dragListener = new DragListener(document.createElement('div'), []);
+      const component = (id: string) => ({
+        type: 'component' as const,
+        id,
+        componentType: 'testComponent',
+        isClosable: false,
+      });
+      const makeChild = (childLayout: StrelitLayout) => {
+        const child = {
+          closed: false,
+          beforeUnload: undefined as (() => void) | undefined,
+          __strelitInstance: childLayout,
+          addEventListener: (name: string, listener: () => void) => {
+            if (name === 'beforeunload') child.beforeUnload = listener;
+          },
+          removeEventListener: vi.fn(),
+        };
+        vi.spyOn(childLayout, 'closeWindow').mockImplementation(() => {
+          child.closed = true;
+        });
+        return child;
+      };
+      const outerWindow = makeChild(outer);
+      const innerWindow = makeChild(inner);
+      vi.spyOn(window, 'open')
+        .mockReturnValueOnce(outerWindow as unknown as Window)
+        .mockReturnValueOnce(innerWindow as unknown as Window);
+      const reportError = vi.fn();
+      vi.stubGlobal('reportError', reportError);
+      const geometry = { width: 400, height: 300, left: 0, top: 0 };
+      try {
+        outer.registerComponentFactoryFunction(
+          'testComponent',
+          () => undefined,
+        );
+        inner.registerComponentFactoryFunction(
+          'testComponent',
+          () => undefined,
+        );
+        layout.loadLayout({ settings: { popInOnClose: false } });
+        const removeSibling = scenario === 'outer drag after sibling close';
+        outer.loadLayout({
+          root: {
+            type: 'stack',
+            content: [
+              ...(removeSibling
+                ? [
+                    component('surviving-sibling'),
+                    { ...component('closed-sibling'), isClosable: true },
+                  ]
+                : []),
+              component('outer'),
+            ],
+          },
+        });
+        inner.loadLayout({
+          root: { type: 'stack', content: [component('inner')] },
+        });
+        layout.createPopout(
+          resolveLayoutConfig({ root: component('outer') }).root!,
+          geometry,
+          null,
+          null,
+        );
+        vi.advanceTimersByTime(10);
+        outer.createPopout(
+          resolveLayoutConfig({
+            root: {
+              ...component('inner'),
+              isClosable: scenario === 'inner failure',
+            },
+          }).root!,
+          geometry,
+          null,
+          null,
+        );
+        vi.advanceTimersByTime(10);
+
+        const failure = new Error('Nested close snapshot unavailable');
+        if (scenario === 'inner failure') {
+          vi.spyOn(inner, 'saveLayoutForPopout').mockImplementation(() => {
+            throw failure;
+          });
+        } else {
+          const dragOwner = scenario === 'inner drag' ? 'inner' : 'outer';
+          const draggingLayout = dragOwner === 'outer' ? outer : inner;
+          const draggingItem =
+            draggingLayout.findFirstComponentItemById(dragOwner)!;
+          draggingLayout.startComponentDrag(
+            0,
+            0,
+            dragListener,
+            draggingItem,
+            draggingItem.parent!,
+          );
+          expect(() => draggingLayout.saveLayout()).toThrow(
+            /internal component drag/,
+          );
+          if (removeSibling) {
+            outer.findFirstComponentItemById('closed-sibling')!.close();
+          }
+        }
+
+        outerWindow.beforeUnload!();
+        outer.closeAllOpenPopouts();
+        outerWindow.closed = true;
+        vi.advanceTimersByTime(350);
+
+        if (scenario === 'inner failure') {
+          expect(reportError).toHaveBeenCalledExactlyOnceWith(failure);
+        } else {
+          expect(reportError).not.toHaveBeenCalled();
+        }
+        expect(layout.findFirstComponentItemById('outer')).toBeDefined();
+        expect(layout.findFirstComponentItemById('inner')).toBeDefined();
+        expect(
+          layout.findFirstComponentItemById('closed-sibling'),
+        ).toBeUndefined();
+        expect(layout.openPopouts).toHaveLength(0);
+      } finally {
+        dragListener.destroy();
+        inner.destroy();
+        outer.destroy();
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it.each([true, false])(
     'preserves a returned tab position with an earlier protected tab=%s',
     (earlierProtected) => {
@@ -191,7 +332,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
 
     expect(() => layout.saveLayout()).toThrow(stateError);
     expect(
-      layout.saveLayoutForPopout(reportStateError).root?.content,
+      layout.saveLayoutForPopout(reportStateError, vi.fn()).root?.content,
     ).toMatchObject([
       { id: 'unreadable', componentState: { cached: true } },
       {

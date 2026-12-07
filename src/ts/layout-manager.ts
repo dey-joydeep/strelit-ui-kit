@@ -950,12 +950,17 @@ export abstract class LayoutManager extends EventEmitter {
   /** @internal Allows a popout snapshot to retain the layout if component state cannot be read. */
   saveLayoutForPopout(
     onStateError: (error: unknown) => void,
+    onNestedSnapshotFailure: () => void,
   ): ResolvedLayoutConfig {
-    return this.saveLayoutInternal(onStateError);
+    if (this._internalComponentDragActive) {
+      this._activeDragProxy?.cancel();
+    }
+    return this.saveLayoutInternal(onStateError, onNestedSnapshotFailure);
   }
 
   private saveLayoutInternal(
     onStateError?: (error: unknown) => void,
+    onNestedSnapshotFailure?: () => void,
   ): ResolvedLayoutConfig {
     if (!this._isInitialised) {
       throw new Error("Can't create config, layout not yet initialised");
@@ -994,9 +999,7 @@ export abstract class LayoutManager extends EventEmitter {
        * Retrieve config for subwindows
        */
       this.reconcilePopoutWindows();
-      const openPopouts = this.getSavablePopoutConfigs(
-        onStateError !== undefined,
-      );
+      const openPopouts = this.getSavablePopoutConfigs(onNestedSnapshotFailure);
 
       const config: ResolvedLayoutConfig = {
         root: rootItemConfig,
@@ -1026,7 +1029,7 @@ export abstract class LayoutManager extends EventEmitter {
   }
 
   private getSavablePopoutConfigs(
-    forWindowClose: boolean,
+    onNestedSnapshotFailure?: () => void,
   ): ResolvedPopoutLayoutConfig[] {
     const openPopouts: ResolvedPopoutLayoutConfig[] = [];
     for (const element of this._openPopouts) {
@@ -1035,7 +1038,9 @@ export abstract class LayoutManager extends EventEmitter {
       }
       if (!this.isPopoutSourceAttached(element)) {
         openPopouts.push(
-          forWindowClose ? element.captureConfigForClose() : element.toConfig(),
+          onNestedSnapshotFailure === undefined
+            ? element.toConfig()
+            : element.captureConfigForClose(onNestedSnapshotFailure),
         );
       }
     }

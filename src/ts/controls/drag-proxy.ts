@@ -107,7 +107,11 @@ export class DragProxy extends EventEmitter {
       }
       this.resumeLayoutManagerStateChangedEvents();
       if (this._componentItem.parent === null) {
-        this._originalParent.addChild(this._componentItem, this._originalIndex);
+        const index = Math.min(
+          this._originalIndex,
+          this._originalParent.contentItems.length,
+        );
+        this._originalParent.addChild(this._componentItem, index);
       }
       if (
         originalElementParent !== null &&
@@ -417,7 +421,11 @@ export class DragProxy extends EventEmitter {
       return;
     }
     if (this.isParentAttached(this._originalParent)) {
-      this._originalParent.addChild(this._componentItem, this._originalIndex);
+      const index = Math.min(
+        this._originalIndex,
+        this._originalParent.contentItems.length,
+      );
+      this._originalParent.addChild(this._componentItem, index);
       return;
     }
     const rootItem = this._layoutManager.rootItem;

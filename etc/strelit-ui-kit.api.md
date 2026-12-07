@@ -37,7 +37,7 @@ export class BrowserPopout extends EventEmitter {
     // @internal (undocumented)
     abandonReturnMarker(): void;
     // @internal
-    captureConfigForClose(): ResolvedPopoutLayoutConfig;
+    captureConfigForClose(onSnapshotFailure: () => void): ResolvedPopoutLayoutConfig;
     close(): void;
     // @internal (undocumented)
     get closedWithFailedPopIn(): boolean;
@@ -943,7 +943,7 @@ export abstract class LayoutManager extends EventEmitter {
     get rootItem(): ContentItem | undefined;
     saveLayout(): ResolvedLayoutConfig;
     // @internal
-    saveLayoutForPopout(onStateError: (error: unknown) => void): ResolvedLayoutConfig;
+    saveLayoutForPopout(onStateError: (error: unknown) => void, onNestedSnapshotFailure: () => void): ResolvedLayoutConfig;
     // @internal
     setFocusedComponentItem(item: ComponentItem | undefined, suppressEvents?: boolean): void;
     // @internal
