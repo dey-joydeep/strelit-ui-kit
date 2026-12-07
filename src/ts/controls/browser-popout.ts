@@ -597,7 +597,7 @@ export class BrowserPopout extends EventEmitter {
 
     if (
       originalParentFound &&
-      parentItem instanceof RowOrColumn &&
+      (parentItem instanceof RowOrColumn || parentItem.isStack) &&
       this._config.indexInParent !== undefined &&
       this._config.indexInParent !== null
     ) {
@@ -1328,7 +1328,7 @@ export class BrowserPopout extends EventEmitter {
     }
     if (
       !this.hasReturnedToParent &&
-      (parentItem.isRow || parentItem.isColumn)
+      (parentItem.isRow || parentItem.isColumn || parentItem.isStack)
     ) {
       this._layoutManager.rebasePendingPopoutsAfterDiscard(parentItem, this);
     }

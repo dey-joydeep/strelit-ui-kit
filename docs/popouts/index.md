@@ -41,7 +41,8 @@ latest available component closability from the child.
 Strelit tries the original return location first and can dock into an empty
 parent. When a child closes its own popouts on unload, their available
 configurations also participate in the return. Strelit waits for open nested
-windows whose contents will be returned. If automatic docking fails,
+windows whose contents will be returned. Reconstructing nested splits can
+recalculate their pane sizes. If automatic docking fails,
 the parent reports the error and retains
 the return configuration. Use `BrowserPopout.popIn()` to retry. The return can
 use the last cached configuration if the child is inaccessible. If a snapshot

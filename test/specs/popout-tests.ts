@@ -29,6 +29,56 @@ function saveMockLayoutForPopout(this: {
 }
 
 describe('BrowserPopout functionality (item.popout())', function () {
+  it.each([true, false])(
+    'preserves a returned tab position with an earlier protected tab=%s',
+    (earlierProtected) => {
+      vi.useFakeTimers();
+      try {
+        const tabs = ['A', 'B', 'C', 'D'].map((id) => ({
+          id,
+          type: 'component' as const,
+          componentType: 'testComponent',
+          isClosable: id === 'B' ? !earlierProtected : id !== 'C',
+        }));
+        const makeChild = (index: number) => ({
+          closed: false,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          __strelitInstance: {
+            isInitialised: true,
+            on: vi.fn(),
+            saveLayoutForPopout: saveMockLayoutForPopout,
+            saveLayout: () => resolveLayoutConfig({ root: tabs[index] }),
+          },
+        });
+        const earlier = makeChild(1);
+        const later = makeChild(2);
+        vi.spyOn(window, 'open')
+          .mockReturnValueOnce(earlier as unknown as Window)
+          .mockReturnValueOnce(later as unknown as Window);
+        layout.loadLayout({ root: { type: 'stack', content: tabs } });
+        layout.findFirstComponentItemById('B')!.popout();
+        layout.findFirstComponentItemById('C')!.popout();
+        vi.advanceTimersByTime(10);
+
+        const [first, second] = earlierProtected
+          ? [later, earlier]
+          : [earlier, later];
+        first.closed = true;
+        vi.advanceTimersByTime(300);
+        second.closed = true;
+        vi.advanceTimersByTime(300);
+
+        expect(layout.openPopouts).toHaveLength(0);
+        expect(layout.rootItem?.contentItems.map((tab) => tab.id)).toEqual(
+          earlierProtected ? ['A', 'B', 'C', 'D'] : ['A', 'C', 'D'],
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('keeps the zero-argument public signatures in the TypeScript source entry point', () => {
     expectTypeOf<Parameters<BrowserPopout['close']>>().toEqualTypeOf<[]>();
     expectTypeOf<Parameters<BrowserPopout['toConfig']>>().toEqualTypeOf<[]>();

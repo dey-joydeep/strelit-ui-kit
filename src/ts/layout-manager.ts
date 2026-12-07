@@ -1859,7 +1859,9 @@ export abstract class LayoutManager extends EventEmitter {
       ) {
         popout.rebaseReturnAfterDiscard(
           discardedIndex,
-          discarded.pendingReturnPercent,
+          parentItem instanceof RowOrColumn
+            ? discarded.pendingReturnPercent
+            : undefined,
         );
       }
     }
