@@ -309,4 +309,71 @@ describe('rAF geometry batching', () => {
     expect(secondTask).toHaveBeenCalledOnce();
     expect(scheduler.hasPending).toBe(false);
   });
+
+  it('skips a queued task if an earlier task in the same flush cancels it', () => {
+    const scheduler = new GeometryBatchScheduler();
+    const scheduledCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(
+      (callback) => {
+        scheduledCallbacks.push(callback);
+        return scheduledCallbacks.length;
+      },
+    );
+
+    const taskB = vi.fn();
+    scheduler.schedule('task-a', () => {
+      scheduler.cancel('container-resize');
+    });
+    scheduler.schedule('container-resize', taskB);
+
+    scheduler.flush();
+
+    expect(taskB).not.toHaveBeenCalled();
+    expect(scheduler.hasPending).toBe(false);
+  });
+
+  it('defers a rescheduled key to the next frame instead of running the stale task', () => {
+    const scheduler = new GeometryBatchScheduler();
+    const scheduledCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(
+      (callback) => {
+        scheduledCallbacks.push(callback);
+        return scheduledCallbacks.length;
+      },
+    );
+
+    const staleTask = vi.fn();
+    const replacementTask = vi.fn();
+    scheduler.schedule('task-a', () => {
+      scheduler.schedule('task-b', replacementTask);
+    });
+    scheduler.schedule('task-b', staleTask);
+
+    scheduler.flush();
+
+    expect(staleTask).not.toHaveBeenCalled();
+    expect(replacementTask).not.toHaveBeenCalled();
+    expect(scheduler.hasPending).toBe(true);
+    expect(scheduledCallbacks).toHaveLength(2);
+
+    scheduledCallbacks[1](32);
+    expect(replacementTask).toHaveBeenCalledOnce();
+    expect(scheduler.hasPending).toBe(false);
+  });
+
+  it('executes remaining tasks only once on re-entrant flush()', () => {
+    const scheduler = new GeometryBatchScheduler();
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(() => 1);
+
+    const taskB = vi.fn();
+    scheduler.schedule('task-a', () => {
+      scheduler.flush();
+    });
+    scheduler.schedule('task-b', taskB);
+
+    scheduler.flush();
+
+    expect(taskB).toHaveBeenCalledOnce();
+    expect(scheduler.hasPending).toBe(false);
+  });
 });

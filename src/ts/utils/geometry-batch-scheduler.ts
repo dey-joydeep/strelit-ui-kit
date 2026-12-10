@@ -62,14 +62,17 @@ export class GeometryBatchScheduler {
       return;
     }
 
-    const tasks = Array.from(this._pendingTasks.values());
-    this._pendingTasks.clear();
+    const entries = Array.from(this._pendingTasks.entries());
     let firstError: unknown;
     let hasError = false;
-    for (const task of tasks) {
+    for (const [key, task] of entries) {
       if (this._isDestroyed) {
         break;
       }
+      if (this._pendingTasks.get(key) !== task) {
+        continue;
+      }
+      this._pendingTasks.delete(key);
       try {
         task();
       } catch (error) {
