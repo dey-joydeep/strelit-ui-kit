@@ -847,6 +847,7 @@ export interface LayoutConfigSettings {
     responsiveMode?: ResponsiveMode;
     tabControlOffset?: number;
     tabOverlapAllowance?: number;
+    virtualizeHiddenTabs?: boolean;
 }
 
 // @public
@@ -1232,6 +1233,7 @@ export interface ResolvedLayoutConfigSettings {
     readonly responsiveMode: ResponsiveMode;
     readonly tabControlOffset: number;
     readonly tabOverlapAllowance: number;
+    readonly virtualizeHiddenTabs: boolean;
 }
 
 // @public
@@ -1246,6 +1248,7 @@ export const resolvedLayoutConfigSettingsDefaults: {
     readonly reorderOnTabMenuClick: true;
     readonly tabControlOffset: 10;
     readonly popInOnClose: false;
+    readonly virtualizeHiddenTabs: false;
 };
 
 // @public

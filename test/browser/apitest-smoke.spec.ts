@@ -1306,3 +1306,79 @@ test('dragging the only tab between stacks leaves a saveable layout', async ({
   await expect(page.locator('.lm_tab')).toHaveCount(2);
   expect(runtimeErrors).toEqual([]);
 });
+
+test('virtualizeHiddenTabs detaches inactive tab DOM and re-attaches on tab switch', async ({
+  page,
+}) => {
+  const runtimeErrors: string[] = [];
+  page.on('pageerror', (error) => runtimeErrors.push(error.message));
+  await page.goto('/');
+  await page.selectOption('#layoutSelect', 'miniStack');
+  await page.locator('#loadLayoutButton').click();
+  await expect(page.locator('.lm_stack .lm_tab')).toHaveCount(2);
+
+  await page.evaluate(() => {
+    const layout = window.strelitApiTestApp._strelitLayout;
+    const saved = layout.saveLayout();
+    const stackRoot = saved.root as {
+      content: Array<{
+        componentType: unknown;
+        title: string;
+        componentState?: unknown;
+      }>;
+    };
+    layout.loadLayout({
+      settings: {
+        virtualizeHiddenTabs: true,
+      },
+      root: {
+        type: 'stack',
+        activeItemIndex: 0,
+        content: stackRoot.content.map((item) => ({
+          type: 'component',
+          componentType: item.componentType as string,
+          title: item.title,
+          componentState: item.componentState as string,
+        })),
+      },
+    });
+  });
+
+  await expect(page.locator('.lm_stack .lm_tab')).toHaveCount(2);
+
+  const readConnectionState = () =>
+    page.evaluate(() => {
+      const stack = window.strelitApiTestApp._strelitLayout.rootItem as {
+        contentItems: Array<{
+          title: string;
+          container: { element: HTMLElement };
+        }>;
+      };
+      return stack.contentItems.map((item) => ({
+        title: item.title,
+        connected: item.container.element.isConnected,
+        domCount: document.querySelectorAll('.lm_content').length,
+      }));
+    });
+
+  expect(await readConnectionState()).toEqual([
+    { title: 'Overview', connected: true, domCount: 1 },
+    { title: 'Details', connected: false, domCount: 1 },
+  ]);
+
+  await page.locator('.lm_stack .lm_tab[title="Details"]').click();
+
+  expect(await readConnectionState()).toEqual([
+    { title: 'Overview', connected: false, domCount: 1 },
+    { title: 'Details', connected: true, domCount: 1 },
+  ]);
+
+  await page.locator('.lm_stack .lm_tab[title="Overview"]').click();
+
+  expect(await readConnectionState()).toEqual([
+    { title: 'Overview', connected: true, domCount: 1 },
+    { title: 'Details', connected: false, domCount: 1 },
+  ]);
+
+  expect(runtimeErrors).toEqual([]);
+});

@@ -654,6 +654,8 @@ export interface ResolvedLayoutConfigSettings {
   readonly tabControlOffset: number;
   /** The pop in on close. */
   readonly popInOnClose: boolean;
+  /** Whether inactive tab DOM subtrees are detached while hidden. */
+  readonly virtualizeHiddenTabs: boolean;
 }
 
 /**
@@ -728,6 +730,8 @@ export const resolvedLayoutConfigSettingsDefaults: {
   readonly tabControlOffset: 10;
   /** The pop in on close. */
   readonly popInOnClose: false;
+  /** The virtualize hidden tabs. */
+  readonly virtualizeHiddenTabs: false;
 } = {
   /** The constrain drag to container. */
   constrainDragToContainer: true,
@@ -749,6 +753,8 @@ export const resolvedLayoutConfigSettingsDefaults: {
   tabControlOffset: 10,
   /** The pop in on close. */
   popInOnClose: false,
+  /** The virtualize hidden tabs. */
+  virtualizeHiddenTabs: false,
 } as const satisfies ResolvedLayoutConfigSettings;
 
 /**
@@ -769,6 +775,9 @@ export function createResolvedLayoutConfigSettingsCopy(
     reorderOnTabMenuClick: original.reorderOnTabMenuClick,
     tabControlOffset: original.tabControlOffset,
     popInOnClose: original.popInOnClose,
+    virtualizeHiddenTabs:
+      original.virtualizeHiddenTabs ??
+      resolvedLayoutConfigSettingsDefaults.virtualizeHiddenTabs,
   };
 }
 
@@ -1037,6 +1046,12 @@ function assertResolvedSettings(value: unknown): void {
     'popInOnClose',
   ]) {
     assertBoolean(value[property], `${name}.${property}`);
+  }
+  if (value.virtualizeHiddenTabs === undefined) {
+    value.virtualizeHiddenTabs =
+      resolvedLayoutConfigSettingsDefaults.virtualizeHiddenTabs;
+  } else {
+    assertBoolean(value.virtualizeHiddenTabs, `${name}.virtualizeHiddenTabs`);
   }
   if (
     value.responsiveMode !== ResponsiveMode.none &&
