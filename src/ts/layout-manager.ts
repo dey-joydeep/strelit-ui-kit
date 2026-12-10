@@ -415,6 +415,8 @@ export abstract class LayoutManager extends EventEmitter {
   /** @internal */
   private _virtualSizedContainerAddingBeginCount = 0;
   /** @internal */
+  private _virtualRectingNotificationDepth = 0;
+  /** @internal */
   private _sizeInvalidationBeginCount = 0;
   /** @internal */
   private readonly _geometryBatchScheduler = getGeometryBatchScheduler(this);
@@ -989,7 +991,7 @@ export abstract class LayoutManager extends EventEmitter {
       for (const popout of this._openPopouts.slice()) {
         popout.reconcileClosedWindowNow();
       }
-      this._geometryBatchScheduler.flush();
+      this.flushPendingGeometry();
       const previousHandler = this._snapshotStateErrorHandler;
       this._snapshotStateErrorHandler = onStateError;
       let groundContent: ResolvedRootItemConfig[];
@@ -1345,7 +1347,7 @@ export abstract class LayoutManager extends EventEmitter {
       throw new RangeError('Layout dimensions must be finite and non-negative');
     }
     this.checkClearResizeTimeout();
-    this._geometryBatchScheduler.flush();
+    this.flushPendingGeometry();
     this._width = width;
     this._height = height;
 
@@ -1386,7 +1388,7 @@ export abstract class LayoutManager extends EventEmitter {
    * relevant events need to be fired.
    */
   updateRootSize(force = false): void {
-    this._geometryBatchScheduler.flush();
+    this.flushPendingGeometry();
     if (this._groundItem === undefined) {
       throw new UnexpectedUndefinedError('LMURS28881');
     } else {
@@ -1709,23 +1711,29 @@ export abstract class LayoutManager extends EventEmitter {
   }
 
   /** @internal */
+  private flushPendingGeometry(): void {
+    if (this._virtualRectingNotificationDepth > 0) {
+      return;
+    }
+    this._geometryBatchScheduler.flush();
+  }
+
+  /** @internal */
   endVirtualSizedContainerAdding(): void {
     if (--this._virtualSizedContainerAddingBeginCount === 0) {
-      try {
-        const count = this._virtualSizedContainers.length;
-        if (count > 0) {
-          this.fireBeforeVirtualRectingEvent(
-            count,
-            this._virtualSizedContainers,
-          );
-          for (let i = 0; i < count; i++) {
-            const container = this._virtualSizedContainers[i];
+      const containers = this._virtualSizedContainers.slice();
+      this._virtualSizedContainers.length = 0;
+      if (containers.length > 0) {
+        this._virtualRectingNotificationDepth++;
+        try {
+          this.fireBeforeVirtualRectingEvent(containers.length, containers);
+          for (const container of containers) {
             container.notifyVirtualRectingRequired();
           }
           this.fireAfterVirtualRectingEvent();
+        } finally {
+          this._virtualRectingNotificationDepth--;
         }
-      } finally {
-        this._virtualSizedContainers.length = 0;
       }
     }
   }

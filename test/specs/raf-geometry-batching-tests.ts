@@ -376,4 +376,224 @@ describe('rAF geometry batching', () => {
     expect(taskB).toHaveBeenCalledOnce();
     expect(scheduler.hasPending).toBe(false);
   });
+
+  it('does not corrupt or skip virtual rect notifications when saveLayout() is called from a virtual recting handler during a batched splitter + container-resize flush', () => {
+    const layout = new StrelitLayout();
+    layouts.push(layout);
+    const virtualRectCounts = new Map<ComponentContainer, number>();
+
+    layout.registerComponentFactoryFunction(
+      'virtual-panel',
+      () => ({ rootHtmlElement: document.createElement('div') }),
+      true,
+    );
+    layout.loadLayout({
+      root: {
+        type: 'row',
+        content: [
+          { type: 'component', componentType: 'virtual-panel', title: 'Left' },
+          { type: 'component', componentType: 'virtual-panel', title: 'Right' },
+        ],
+      },
+    });
+
+    const row = layout.rootItem as RowOrColumn;
+    const leftItem = row.contentItems[0].contentItems[0] as ComponentItem;
+    const rightItem = row.contentItems[1].contentItems[0] as ComponentItem;
+    const leftContainer = leftItem.container;
+    const rightContainer = rightItem.container;
+
+    // jsdom reports offsetWidth/offsetHeight as 0; derive them from inline styles
+    // (and inherit stack dimensions for child ComponentItems) so updateSize(false)
+    // observes real dimension changes across splitter & container resize.
+    for (const el of [
+      layout.container,
+      row.element,
+      row.contentItems[0].element,
+      row.contentItems[1].element,
+    ]) {
+      Object.defineProperty(el, 'offsetWidth', {
+        configurable: true,
+        get() {
+          const parsed = Number.parseFloat((this as HTMLElement).style.width);
+          return Number.isFinite(parsed) ? parsed : 400;
+        },
+      });
+      Object.defineProperty(el, 'offsetHeight', {
+        configurable: true,
+        get() {
+          const parsed = Number.parseFloat((this as HTMLElement).style.height);
+          return Number.isFinite(parsed) ? parsed : 300;
+        },
+      });
+    }
+    for (const [item, stack] of [
+      [leftItem, row.contentItems[0]],
+      [rightItem, row.contentItems[1]],
+    ] as const) {
+      Object.defineProperty(item.element, 'offsetWidth', {
+        configurable: true,
+        get: () => stack.element.offsetWidth,
+      });
+      Object.defineProperty(item.element, 'offsetHeight', {
+        configurable: true,
+        get: () => stack.element.offsetHeight,
+      });
+    }
+
+    layout.setSize(400, 300);
+
+    let savedConfig: ReturnType<StrelitLayout['saveLayout']> | undefined;
+    let saveCalls = 0;
+    const originalLeftRecting = leftContainer.virtualRectingRequiredEvent;
+    leftContainer.virtualRectingRequiredEvent = (target, width, height) => {
+      originalLeftRecting?.(target, width, height);
+      virtualRectCounts.set(target, (virtualRectCounts.get(target) ?? 0) + 1);
+      if (saveCalls === 0) {
+        saveCalls++;
+        savedConfig = layout.saveLayout();
+      }
+    };
+    const originalRightRecting = rightContainer.virtualRectingRequiredEvent;
+    rightContainer.virtualRectingRequiredEvent = (target, width, height) => {
+      originalRightRecting?.(target, width, height);
+      virtualRectCounts.set(target, (virtualRectCounts.get(target) ?? 0) + 1);
+    };
+
+    const scheduledCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(
+      (callback) => {
+        scheduledCallbacks.push(callback);
+        return 400 + scheduledCallbacks.length;
+      },
+    );
+
+    const updateSizeFromContainerSpy = vi.spyOn(
+      layout,
+      'updateSizeFromContainer',
+    );
+    const layoutInternals = layout as unknown as {
+      scheduleContainerResizeUpdate(): void;
+    };
+    const rowInternals = row as unknown as {
+      _splitter: unknown[];
+      _splitterPosition: number;
+      onSplitterDragStop(splitter: unknown): void;
+    };
+
+    // Splitter update precedes container resize in the same rAF batch
+    rowInternals._splitterPosition = 40;
+    rowInternals.onSplitterDragStop(rowInternals._splitter[0]);
+    layoutInternals.scheduleContainerResizeUpdate();
+
+    expect(scheduledCallbacks).toHaveLength(1);
+    scheduledCallbacks[0](16);
+
+    expect(saveCalls).toBe(1);
+    expect(savedConfig?.resolved).toBe(true);
+    expect(updateSizeFromContainerSpy).toHaveBeenCalledTimes(1);
+    expect(virtualRectCounts.get(leftContainer)).toBeGreaterThanOrEqual(1);
+    expect(virtualRectCounts.get(rightContainer)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('does not corrupt or skip virtual rect notifications when saveLayout() is called from a virtual resize listener', () => {
+    const layout = new StrelitLayout();
+    layouts.push(layout);
+    const resizeOrder: string[] = [];
+
+    layout.registerComponentFactoryFunction(
+      'virtual-panel',
+      () => ({ rootHtmlElement: document.createElement('div') }),
+      true,
+    );
+    layout.loadLayout({
+      root: {
+        type: 'row',
+        content: [
+          { type: 'component', componentType: 'virtual-panel', title: 'Left' },
+          { type: 'component', componentType: 'virtual-panel', title: 'Right' },
+        ],
+      },
+    });
+
+    const row = layout.rootItem as RowOrColumn;
+    const leftItem = row.contentItems[0].contentItems[0] as ComponentItem;
+    const rightItem = row.contentItems[1].contentItems[0] as ComponentItem;
+    const leftContainer = leftItem.container;
+    const rightContainer = rightItem.container;
+
+    for (const el of [
+      layout.container,
+      row.element,
+      row.contentItems[0].element,
+      row.contentItems[1].element,
+    ]) {
+      Object.defineProperty(el, 'offsetWidth', {
+        configurable: true,
+        get() {
+          const parsed = Number.parseFloat((this as HTMLElement).style.width);
+          return Number.isFinite(parsed) ? parsed : 400;
+        },
+      });
+      Object.defineProperty(el, 'offsetHeight', {
+        configurable: true,
+        get() {
+          const parsed = Number.parseFloat((this as HTMLElement).style.height);
+          return Number.isFinite(parsed) ? parsed : 300;
+        },
+      });
+    }
+    for (const [item, stack] of [
+      [leftItem, row.contentItems[0]],
+      [rightItem, row.contentItems[1]],
+    ] as const) {
+      Object.defineProperty(item.element, 'offsetWidth', {
+        configurable: true,
+        get: () => stack.element.offsetWidth,
+      });
+      Object.defineProperty(item.element, 'offsetHeight', {
+        configurable: true,
+        get: () => stack.element.offsetHeight,
+      });
+    }
+
+    layout.setSize(400, 300);
+
+    let savedConfig: ReturnType<StrelitLayout['saveLayout']> | undefined;
+    leftContainer.on('resize', () => {
+      resizeOrder.push('left');
+      if (savedConfig === undefined) {
+        savedConfig = layout.saveLayout();
+      }
+    });
+    rightContainer.on('resize', () => {
+      resizeOrder.push('right');
+    });
+
+    const scheduledCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(
+      (callback) => {
+        scheduledCallbacks.push(callback);
+        return 500 + scheduledCallbacks.length;
+      },
+    );
+
+    const layoutInternals = layout as unknown as {
+      scheduleContainerResizeUpdate(): void;
+    };
+    const rowInternals = row as unknown as {
+      _splitter: unknown[];
+      _splitterPosition: number;
+      onSplitterDragStop(splitter: unknown): void;
+    };
+
+    rowInternals._splitterPosition = 40;
+    rowInternals.onSplitterDragStop(rowInternals._splitter[0]);
+    layoutInternals.scheduleContainerResizeUpdate();
+
+    scheduledCallbacks[0](16);
+
+    expect(savedConfig?.resolved).toBe(true);
+    expect(resizeOrder).toEqual(['left', 'right', 'left', 'right']);
+  });
 });
