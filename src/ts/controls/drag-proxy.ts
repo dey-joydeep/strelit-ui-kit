@@ -107,7 +107,11 @@ export class DragProxy extends EventEmitter {
       }
       this.resumeLayoutManagerStateChangedEvents();
       if (this._componentItem.parent === null) {
-        this._originalParent.addChild(this._componentItem, this._originalIndex);
+        const index = Math.min(
+          this._originalIndex,
+          this._originalParent.contentItems.length,
+        );
+        this._originalParent.addChild(this._componentItem, index);
       }
       if (
         originalElementParent !== null &&
@@ -129,6 +133,16 @@ export class DragProxy extends EventEmitter {
   /** Cancels an active drag and performs the normal rollback cleanup. @internal */
   cancel(): void {
     this.onDrop(true);
+  }
+
+  /** Whether rollback has returned the component to the live layout. @internal */
+  get isComponentAttached(): boolean {
+    const parent = this._componentItem.parent;
+    return (
+      parent !== null &&
+      parent.contentItems.includes(this._componentItem) &&
+      this.isParentAttached(parent)
+    );
   }
 
   /** Create Stack-like structure to contain the dragged component */
@@ -417,7 +431,11 @@ export class DragProxy extends EventEmitter {
       return;
     }
     if (this.isParentAttached(this._originalParent)) {
-      this._originalParent.addChild(this._componentItem, this._originalIndex);
+      const index = Math.min(
+        this._originalIndex,
+        this._originalParent.contentItems.length,
+      );
+      this._originalParent.addChild(this._componentItem, index);
       return;
     }
     const rootItem = this._layoutManager.rootItem;

@@ -168,10 +168,18 @@ export class ComponentItem extends ContentItem {
   /** Performs the to config operation. */
   toConfig(): ResolvedComponentItemConfig {
     const stateRequestEvent = this._container.stateRequestEvent;
-    const state =
-      stateRequestEvent === undefined
-        ? this._container.state
-        : stateRequestEvent();
+    let state: SerializableValue | undefined;
+    try {
+      const requestedState =
+        stateRequestEvent === undefined
+          ? this._container.state
+          : stateRequestEvent();
+      state = deepCloneValue(requestedState) as SerializableValue | undefined;
+    } catch (error) {
+      if (!this.layoutManager.handleSnapshotStateError(error)) throw error;
+      state = deepCloneValue(this._container.state) as
+        SerializableValue | undefined;
+    }
 
     const result: ResolvedComponentItemConfig = {
       type: ItemType.component,
@@ -187,15 +195,19 @@ export class ComponentItem extends ContentItem {
       title: this._title,
       header: createResolvedHeaderedItemConfigHeaderCopy(this._headerConfig),
       componentType: createComponentTypeCopy(this.componentType),
-      componentState: deepCloneValue(state) as SerializableValue | undefined,
+      componentState: state,
       popInParentIds: [...this.popInParentIds],
     };
 
     return result;
   }
 
-  /** Performs the close operation. */
+  /**
+   * Closes this component when it is closable. Use {@link ContentItem.remove}
+   * for explicit application-owned removal.
+   */
   close(): void {
+    if (!this.isClosable) return;
     if (this.parent === null) {
       throw new UnexpectedNullError('CIC68883');
     } else {

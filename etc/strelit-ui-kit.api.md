@@ -36,15 +36,21 @@ export class BrowserPopout extends EventEmitter {
     constructor(config: ResolvedPopoutLayoutConfig, initialWindowSize: Rect, layoutManager: LayoutManager);
     // @internal (undocumented)
     abandonReturnMarker(): void;
+    // @internal
+    captureConfigForClose(onSnapshotFailure: () => void): ResolvedPopoutLayoutConfig;
     close(): void;
     // @internal (undocumented)
     get closedWithFailedPopIn(): boolean;
+    // @internal
+    static closeForDiscard(popout: BrowserPopout): void;
     // @internal (undocumented)
     destroy(): void;
     getStrelitInstance(): LayoutManager;
     getWindow(): Window;
     // @internal (undocumented)
     get hasReturnedToParent(): boolean;
+    // @internal (undocumented)
+    get isCloseFinalised(): boolean;
     // @internal (undocumented)
     get isRestoringToParent(): boolean;
     // @internal (undocumented)
@@ -908,11 +914,15 @@ export abstract class LayoutManager extends EventEmitter {
     //
     // @internal (undocumented)
     get groundItem(): GroundItem | undefined;
+    // @internal (undocumented)
+    handleSnapshotStateError(error: unknown): boolean;
     get height(): number | null;
     // @internal
     init(): void;
     get isDestroyed(): boolean;
     get isInitialised(): boolean;
+    // @internal (undocumented)
+    isPopoutSourceAttached(popout: BrowserPopout): boolean;
     readonly isSubWindow: boolean;
     layoutConfig: ResolvedLayoutConfig;
     loadComponentAsRoot(itemConfig: ComponentItemConfig): void;
@@ -932,6 +942,8 @@ export abstract class LayoutManager extends EventEmitter {
     resizeWithContainerAutomatically: boolean;
     get rootItem(): ContentItem | undefined;
     saveLayout(): ResolvedLayoutConfig;
+    // @internal
+    saveLayoutForPopout(onStateError: (error: unknown) => void, onNestedSnapshotFailure: () => void): ResolvedLayoutConfig;
     // @internal
     setFocusedComponentItem(item: ComponentItem | undefined, suppressEvents?: boolean): void;
     // @internal
