@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import { ComponentContainer, ComponentItem, StrelitLayout } from '../../src';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  ComponentContainer,
+  ComponentItem,
+  Side,
+  StrelitLayout,
+} from '../../src';
 
 describe('ComponentContainer sizing', () => {
   it('leaves sizes unchanged for invalid requested dimensions', () => {
@@ -248,6 +253,103 @@ describe('ComponentContainer sizing', () => {
         expect(rowOrColumn?.contentItems[1].size).toBeCloseTo(25);
       } finally {
         layout.destroy();
+      }
+    },
+  );
+
+  it.each([
+    { headerPosition: Side.top, axis: 'height' as const },
+    { headerPosition: Side.bottom, axis: 'height' as const },
+    { headerPosition: Side.left, axis: 'width' as const },
+    { headerPosition: Side.right, axis: 'width' as const },
+  ])(
+    'clamps stack content size to 0px and notifies virtual recting for $headerPosition headers when shrunk below headerHeight',
+    ({ headerPosition, axis }) => {
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const layout = new StrelitLayout(container);
+      const virtualRoot = document.createElement('div');
+
+      const bindStyleBackedOffsets = (element: HTMLElement) => {
+        Object.defineProperty(element, 'offsetWidth', {
+          configurable: true,
+          get: () => Number.parseFloat(element.style.width) || 0,
+        });
+        Object.defineProperty(element, 'offsetHeight', {
+          configurable: true,
+          get: () => Number.parseFloat(element.style.height) || 0,
+        });
+      };
+
+      try {
+        layout.registerComponentFactoryFunction(
+          'panel',
+          () => ({ rootHtmlElement: virtualRoot }),
+          true,
+        );
+
+        layout.loadLayout({
+          dimensions: {
+            headerHeight: 20,
+            defaultMinItemHeight: '0px',
+            defaultMinItemWidth: '0px',
+          },
+          root: {
+            type: 'stack',
+            header: { show: headerPosition },
+            content: [
+              {
+                type: 'component',
+                id: 'target',
+                componentType: 'panel',
+              },
+            ],
+          },
+        });
+
+        const item = layout.findFirstComponentItemById(
+          'target',
+        ) as ComponentItem;
+        const stack = item.parentItem;
+        bindStyleBackedOffsets(stack.element);
+        bindStyleBackedOffsets(item.element);
+
+        stack.element.style.width = '200px';
+        stack.element.style.height = '200px';
+        stack.updateSize(false);
+
+        expect(item.element.style[axis]).toBe('180px');
+        expect(virtualRoot.style[axis]).toBe('180px');
+
+        const originalRecting = item.container.virtualRectingRequiredEvent!;
+        const rectSpy = vi.fn(originalRecting);
+        item.container.virtualRectingRequiredEvent = rectSpy;
+
+        // Shrink below headerHeight (10px) and then to 0px: must clamp to 0px, not leave stale 180px.
+        stack.element.style[axis] = '10px';
+        stack.updateSize(false);
+        expect(item.element.style[axis]).toBe('0px');
+        expect(virtualRoot.style[axis]).toBe('0px');
+        expect(rectSpy).toHaveBeenCalledWith(
+          item.container,
+          axis === 'width' ? 0 : 200,
+          axis === 'height' ? 0 : 200,
+        );
+
+        stack.element.style[axis] = '0px';
+        stack.updateSize(false);
+        expect(item.element.style[axis]).toBe('0px');
+        expect(virtualRoot.style[axis]).toBe('0px');
+        expect(
+          (
+            stack as unknown as {
+              _childElementContainer: HTMLElement;
+            }
+          )._childElementContainer.style[axis],
+        ).toBe('0px');
+      } finally {
+        layout.destroy();
+        container.remove();
       }
     },
   );

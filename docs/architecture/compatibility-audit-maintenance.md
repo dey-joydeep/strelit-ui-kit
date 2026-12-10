@@ -9,6 +9,11 @@ be preserved, replaced, migrated, diagnosed, or intentionally removed with an
 explicit rationale. During the current Bridge phase, the audit remains part of
 normal high-risk verification.
 
+For Strelit UI Kit 2.0, the Strelit 1.x consumer disposition for popout
+closability and browser-window closure is recorded in the
+[1.x to 2.0 migration guide](../migration/strelit-1-to-2.md#major-release-review).
+The Golden Layout inventories continue to map the existing API symbols.
+
 ## Inputs And Outputs
 
 The audit expects sibling source repositories described in `docs/architecture/v1-v2-compatibility-modernization-audit.md`. It reads source and API Extractor data from those baselines and writes the generated JSON inventories under `docs/architecture/generated/`.

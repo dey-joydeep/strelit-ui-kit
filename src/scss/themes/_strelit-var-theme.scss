@@ -1,53 +1,79 @@
 @use '../strelit-base.scss';
 @use 'strelit-icons' as icons;
 
+:where(:root) {
+  --strelit-surface-bg: initial;
+  --strelit-content-bg: initial;
+  --strelit-popin-border-color: initial;
+  --strelit-tab-active-bg: initial;
+  --strelit-tab-active-color: initial;
+  --strelit-drop-target-outline-color: initial;
+  --strelit-splitter-hover-bg: initial;
+  --strelit-tab-color: initial;
+  --strelit-tab-bg: initial;
+  --strelit-header-selected-bg: initial;
+  --strelit-transition-border-color: initial;
+  --strelit-icon-color: initial;
+  --strelit-tab-focused-bg: initial;
+  --strelit-drag-proxy-shadow: initial;
+  --strelit-drop-target-shadow: initial;
+  --strelit-drop-target-inner-bg: initial;
+  --strelit-splitter-bg: initial;
+  --strelit-header-maximised-bg: initial;
+  --strelit-transition-bg: initial;
+  --strelit-popin-bg: initial;
+}
+
 // Color variables (appears count calculates by raw css)
-$baseBkgdColor: var(--color-layout-base-bkgd, #000000); // Appears 7 times
+$baseBkgdColor: var(
+  --strelit-surface-bg,
+  var(--color-layout-base-bkgd, #000000)
+); // Appears 7 times
 $singlePaneContentBkgdColor: var(
-  --color-layout-single-pane-content-bkgd,
-  #222222
+  --strelit-content-bg,
+  var(--color-layout-single-pane-content-bkgd, #222222)
 ); // Appears 3 times
 $popinIconBorderForeColor: var(
-  --color-layout-popin-icon-border-fore,
-  #eeeeee
+  --strelit-popin-border-color,
+  var(--color-layout-popin-icon-border-fore, #eeeeee)
 ); // Appears 2 times
 $activeTabForeColor: var(
-  --color-layout-active-tab-fore,
-  #dddddd
+  --strelit-tab-active-color,
+  var(--color-layout-active-tab-fore, #dddddd)
 ); // Appears 2 times
 
 $dropTargetIndicatorOutlineForeColor: var(
-  --color-layout-drop-target-indicator-outline-fore,
-  #cccccc
+  --strelit-drop-target-outline-color,
+  var(--color-layout-drop-target-indicator-outline-fore, #cccccc)
 ); // Appears 1 time
 $splitterDraggingBkgdColor: var(
-  --color-layout-splitter-dragging-bkgd,
-  #444444
+  --strelit-splitter-hover-bg,
+  var(--color-layout-splitter-dragging-bkgd, #444444)
 ); // Appears 1 time
 $singleTabContainerForeColor: var(
-  --color-layout-single-tab-container-fore,
-  #999999
+  --strelit-tab-color,
+  var(--color-layout-single-tab-container-fore, #999999)
 ); // Appears 1 time
 $singleTablContainerBkgdColor: var(
-  --color-layout-single-tab-container-bkgd,
-  #111111
+  --strelit-tab-bg,
+  var(--color-layout-single-tab-container-bkgd, #111111)
 ); // Appears 1 time
 $selectedHeaderBkgdColor: var(
-  --color-layout-selected-header-bkgd,
-  #452500
+  --strelit-header-selected-bg,
+  var(--color-layout-selected-header-bkgd, #452500)
 ); // Appears 1 time
 $transitionIndicatorBorderForeColor: var(
-  --color-layout-transition-indicator-border-fore,
-  #555555
+  --strelit-transition-border-color,
+  var(--color-layout-transition-indicator-border-fore, #555555)
 ); // Appears 1 time
 $dropDownArrowForeColor: var(
-  --color-layout-drop-down-arrow-fore,
-  #ffffff
+  --strelit-icon-color,
+  var(--color-layout-drop-down-arrow-fore, #ffffff)
 ); // Appears 2 time
 
 $focusedTabBkgdColor: var(
-  --color-layout-focused-tab-bkgd,
-  #354be3
+  --strelit-tab-focused-bg,
+  var(--color-layout-focused-tab-bkgd, #354be3)
 ); // Appears 1 time
 
 // ".lm_dragging" is applied to BODY tag during Drag and is also directly applied to the root of the object being dragged
@@ -65,33 +91,36 @@ $focusedTabBkgdColor: var(
 // Single Pane content during Drag (style of moving window following mouse)
 .lm_dragProxy {
   .lm_content {
-    box-shadow: 2px 2px 4px rgba(0, 0, 0, 0.9);
+    box-shadow: var(
+      --strelit-drag-proxy-shadow,
+      2px 2px 4px rgba(0, 0, 0, 0.9)
+    );
   }
 }
 
 // Placeholder Container of target position
 .lm_dropTargetIndicator {
-  box-shadow: inset 0 0 30px $baseBkgdColor;
+  box-shadow: var(--strelit-drop-target-shadow, inset 0 0 30px $baseBkgdColor);
   outline: 1px dashed $dropTargetIndicatorOutlineForeColor;
   transition: all 200ms ease;
 
   // Inner Placeholder
   .lm_inner {
-    background: $baseBkgdColor;
+    background: var(--strelit-drop-target-inner-bg, $baseBkgdColor);
     opacity: 0.2;
   }
 }
 
 // Separator line (handle to change pane size)
 .lm_splitter {
-  background: $baseBkgdColor;
+  background: var(--strelit-splitter-bg, $baseBkgdColor);
   opacity: 0.001;
   transition: opacity 200ms ease;
 
   &:hover, // When hovered by mouse...
     &.lm_dragging {
     background: $splitterDraggingBkgdColor;
-    opacity: 1;
+    opacity: var(--strelit-splitter-hover-opacity, 1);
   }
 }
 
@@ -109,7 +138,8 @@ $focusedTabBkgdColor: var(
 
   // Single Tab container. A single Tab is set for each pane, a group of Tabs are contained in ".lm_header"
   .lm_tab {
-    font-size: 12px;
+    font-family: var(--strelit-tab-font-family, Arial, sans-serif);
+    font-size: var(--strelit-tab-font-size, 12px);
     color: $singleTabContainerForeColor;
     background: $singleTablContainerBkgdColor;
     margin-right: 2px;
@@ -118,11 +148,11 @@ $focusedTabBkgdColor: var(
 
     // Close Tab Icon
     .lm_close_tab {
-      width: 11px;
-      height: 11px;
+      width: var(--strelit-close-tab-size, 11px);
+      height: var(--strelit-close-tab-size, 11px);
       @include icons.strelit-icon-mask(
         icons.$strelit-icon-close,
-        $singleTabContainerForeColor
+        var(--strelit-icon-color, $singleTabContainerForeColor)
       );
       background-position: center center;
       background-repeat: no-repeat;
@@ -172,7 +202,10 @@ $focusedTabBkgdColor: var(
   &:hover, // If Tab is hovered
     &.lm_active // If Tab is active, so if it's in foreground
   {
-    background: $singlePaneContentBkgdColor;
+    background: var(
+      --strelit-tab-active-bg,
+      var(--color-layout-single-pane-content-bkgd, #222222)
+    );
     color: $activeTabForeColor;
   }
 }
@@ -226,7 +259,7 @@ $focusedTabBkgdColor: var(
 .lm_maximised {
   // Pane Header (container of Tabs for each pane) can have different style when is Maximized
   .lm_header {
-    background-color: $baseBkgdColor;
+    background-color: var(--strelit-header-maximised-bg, $baseBkgdColor);
   }
 
   // Pane controls are different in Maximized Mode, especially the old Icon "Maximise" that now has a different meaning, so "Minimize" (even if CSS Class did not change)
@@ -241,7 +274,7 @@ $focusedTabBkgdColor: var(
 }
 
 .lm_transition_indicator {
-  background-color: $baseBkgdColor;
+  background-color: var(--strelit-transition-bg, $baseBkgdColor);
   border: 1px dashed $transitionIndicatorBorderForeColor;
 }
 
@@ -251,7 +284,7 @@ $focusedTabBkgdColor: var(
 
   // Background of Icon
   .lm_bg {
-    background: $dropDownArrowForeColor;
+    background: var(--strelit-popin-bg, $dropDownArrowForeColor);
     opacity: 0.3;
   }
 

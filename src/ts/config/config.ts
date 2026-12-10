@@ -191,8 +191,9 @@ export interface ItemConfig {
   id?: string;
 
   /**
-   * Determines if the item is closable. If false, the x on the item's tab will be hidden and
-   * `container.close()` will leave the item open.
+   * Determines if the item is closable. For a non-closable component, the tab
+   * close control is hidden and component close methods leave it open.
+   * Closing its browser popout returns it to the live parent layout.
    * Default: true
    */
   isClosable?: boolean;
@@ -1336,10 +1337,18 @@ export interface LayoutConfigSettings {
   tabControlOffset?: number;
 
   /**
-   * Specifies whether to pop in elements when closing a popout window.
+   * Returns the entire popout on browser-window close when enabled. Otherwise
+   * only non-closable components return to the live parent layout.
    * Default: false
    */
   popInOnClose?: boolean;
+
+  /**
+   * When true, detaches inactive tab container DOM subtrees into a DocumentFragment
+   * while hidden and re-attaches them when activated.
+   * Default: false
+   */
+  virtualizeHiddenTabs?: boolean;
 }
 
 /**
@@ -1488,6 +1497,11 @@ export function resolveLayoutConfigSettings(
       settings?.popInOnClose,
       resolvedLayoutConfigSettingsDefaults.popInOnClose,
       'LayoutConfig.settings.popInOnClose',
+    ),
+    virtualizeHiddenTabs: resolveBoolean(
+      settings?.virtualizeHiddenTabs,
+      resolvedLayoutConfigSettingsDefaults.virtualizeHiddenTabs,
+      'LayoutConfig.settings.virtualizeHiddenTabs',
     ),
   };
   return result;

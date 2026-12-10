@@ -159,7 +159,7 @@ export class StrelitLayout extends VirtualLayout {
   /**
    * @param container - A Dom HTML element. Defaults to body
    * @param bindComponentEventHandler - Event handler to bind components
-   * @param bindComponentEventHandler - Event handler to unbind components
+   * @param unbindComponentEventHandler - Event handler to unbind components
    * If bindComponentEventHandler is defined, then constructor will be determinate. It will always call the init()
    * function and the init() function will always complete. This means that the bindComponentEventHandler will be called
    * if constructor is for a popout window. Make sure bindComponentEventHandler is ready for events.

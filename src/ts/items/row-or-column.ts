@@ -441,7 +441,7 @@ export class RowOrColumn extends ContentItem {
     this.layoutManager.beginVirtualSizedContainerAdding();
     try {
       this.updateNodeSize();
-      this.updateContentItemsSize(force);
+      this.updateNonMaximisedContentItemsSize(force);
     } finally {
       this.layoutManager.endVirtualSizedContainerAdding();
     }
@@ -499,6 +499,16 @@ export class RowOrColumn extends ContentItem {
   }
 
   /** @internal */
+  private updateNonMaximisedContentItemsSize(force: boolean): void {
+    const maximisedStack = this.layoutManager.maximisedStack;
+    for (const contentItem of this.contentItems) {
+      if (contentItem !== maximisedStack) {
+        contentItem.updateSize(force);
+      }
+    }
+  }
+
+  /** @internal */
   private updateNodeSize(): void {
     if (this.contentItems.length > 0) {
       this.calculateRelativeSizes();
@@ -517,30 +527,24 @@ export class RowOrColumn extends ContentItem {
    */
   private setAbsoluteSizes() {
     const absoluteSizes = this.calculateAbsoluteSizes();
+    const maximisedStack = this.layoutManager.maximisedStack;
 
     for (let i = 0; i < this.contentItems.length; i++) {
       if (absoluteSizes.additionalPixel - i > 0) {
         absoluteSizes.itemSizes[i]++;
       }
 
+      const contentItem = this.contentItems[i];
+      if (contentItem === maximisedStack) {
+        continue;
+      }
+
       if (this._isColumn) {
-        setElementWidth(
-          this.contentItems[i].element,
-          absoluteSizes.crossAxisSize,
-        );
-        setElementHeight(
-          this.contentItems[i].element,
-          absoluteSizes.itemSizes[i],
-        );
+        setElementWidth(contentItem.element, absoluteSizes.crossAxisSize);
+        setElementHeight(contentItem.element, absoluteSizes.itemSizes[i]);
       } else {
-        setElementWidth(
-          this.contentItems[i].element,
-          absoluteSizes.itemSizes[i],
-        );
-        setElementHeight(
-          this.contentItems[i].element,
-          absoluteSizes.crossAxisSize,
-        );
+        setElementWidth(contentItem.element, absoluteSizes.itemSizes[i]);
+        setElementHeight(contentItem.element, absoluteSizes.crossAxisSize);
       }
     }
   }

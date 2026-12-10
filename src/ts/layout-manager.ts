@@ -120,6 +120,22 @@ interface BodyContainerStyleOwnership {
   readonly snapshots: readonly InlineStyleSnapshot[];
 }
 
+interface MaximisedInlinePropertySnapshot {
+  readonly element: HTMLElement;
+  readonly property: 'visibility' | 'pointer-events' | 'overflow';
+  readonly value: string;
+  readonly priority: string;
+}
+
+interface MaximisedContainmentState {
+  readonly styleSnapshots: readonly MaximisedInlinePropertySnapshot[];
+  readonly containerScroll?: {
+    readonly element: HTMLElement;
+    readonly scrollLeft: number;
+    readonly scrollTop: number;
+  };
+}
+
 const bodyContainerStyleOwnership = new WeakMap<
   Document,
   BodyContainerStyleOwnership
@@ -366,6 +382,8 @@ export abstract class LayoutManager extends EventEmitter {
   /** @internal */
   private _maximisedStack: Stack | undefined;
   /** @internal */
+  private _maximisedContainmentState: MaximisedContainmentState | undefined;
+  /** @internal */
   private readonly _maximisePlaceholder =
     createLayoutManagerMaximisePlaceElement(document);
   /** @internal */
@@ -591,6 +609,7 @@ export abstract class LayoutManager extends EventEmitter {
 
     attempt(() => this._resizeObserver.disconnect());
     attempt(() => this._eventHub.destroy());
+    attempt(() => this.restoreMaximisedContainment());
     attempt(() => this.restoreBodyContainerStyles());
 
     if (hasError) {
@@ -925,6 +944,30 @@ export abstract class LayoutManager extends EventEmitter {
    * @throws Error when the layout is not initialised or an internal component drag has temporarily detached an item.
    */
   saveLayout(): ResolvedLayoutConfig {
+    return this.saveLayoutInternal();
+  }
+
+  /** @internal Allows a popout snapshot to retain the layout if component state cannot be read. */
+  saveLayoutForPopout(
+    onStateError: (error: unknown) => void,
+    onNestedSnapshotFailure: () => void,
+  ): ResolvedLayoutConfig {
+    const drag = this._activeDragProxy;
+    if (this._internalComponentDragActive && drag !== undefined) {
+      try {
+        drag.cancel();
+      } catch (error) {
+        if (!drag.isComponentAttached) throw error;
+        onStateError(error);
+      }
+    }
+    return this.saveLayoutInternal(onStateError, onNestedSnapshotFailure);
+  }
+
+  private saveLayoutInternal(
+    onStateError?: (error: unknown) => void,
+    onNestedSnapshotFailure?: () => void,
+  ): ResolvedLayoutConfig {
     if (!this._isInitialised) {
       throw new Error("Can't create config, layout not yet initialised");
     } else {
@@ -942,7 +985,14 @@ export abstract class LayoutManager extends EventEmitter {
       for (const popout of this._openPopouts.slice()) {
         popout.reconcileClosedWindowNow();
       }
-      const groundContent = this._groundItem.calculateConfigContent();
+      const previousHandler = this._snapshotStateErrorHandler;
+      this._snapshotStateErrorHandler = onStateError;
+      let groundContent: ResolvedRootItemConfig[];
+      try {
+        groundContent = this._groundItem.calculateConfigContent();
+      } finally {
+        this._snapshotStateErrorHandler = previousHandler;
+      }
 
       let rootItemConfig: ResolvedRootItemConfig | undefined;
       if (groundContent.length !== 1) {
@@ -955,7 +1005,7 @@ export abstract class LayoutManager extends EventEmitter {
        * Retrieve config for subwindows
        */
       this.reconcilePopoutWindows();
-      const openPopouts = this.getSavablePopoutConfigs(this._groundItem);
+      const openPopouts = this.getSavablePopoutConfigs(onNestedSnapshotFailure);
 
       const config: ResolvedLayoutConfig = {
         root: rootItemConfig,
@@ -974,28 +1024,30 @@ export abstract class LayoutManager extends EventEmitter {
     }
   }
 
+  private _snapshotStateErrorHandler: ((error: unknown) => void) | undefined;
+
+  /** @internal */
+  handleSnapshotStateError(error: unknown): boolean {
+    const handler = this._snapshotStateErrorHandler;
+    if (handler === undefined) return false;
+    handler(error);
+    return true;
+  }
+
   private getSavablePopoutConfigs(
-    groundItem: GroundItem,
+    onNestedSnapshotFailure?: () => void,
   ): ResolvedPopoutLayoutConfig[] {
     const openPopouts: ResolvedPopoutLayoutConfig[] = [];
     for (const element of this._openPopouts) {
       if (element.returnMarkerAbandoned || element.hasReturnedToParent) {
         continue;
       }
-      let initialised = false;
-      try {
-        initialised = element.getStrelitInstance().isInitialised;
-      } catch {
-        // A child instance is unavailable while its window is starting.
-      }
-      const popoutConfig = element.toConfig();
-      const parentId = popoutConfig.parentId;
-      const sourceAttached =
-        typeof parentId === 'string' &&
-        (groundItem.popInParentIds.includes(parentId) ||
-          groundItem.getItemsByPopInParentId(parentId).length > 0);
-      if (initialised || !sourceAttached || element.isRestoringToParent) {
-        openPopouts.push(popoutConfig);
+      if (!this.isPopoutSourceAttached(element)) {
+        openPopouts.push(
+          onNestedSnapshotFailure === undefined
+            ? element.toConfig()
+            : element.captureConfigForClose(onNestedSnapshotFailure),
+        );
       }
     }
     return openPopouts;
@@ -1295,13 +1347,6 @@ export abstract class LayoutManager extends EventEmitter {
         throw new UnexpectedUndefinedError('LMUS18881');
       } else {
         this._groundItem.setSize(this._width, this._height);
-
-        if (this._maximisedStack) {
-          setElementWidth(this._maximisedStack.element, this._width);
-          setElementHeight(this._maximisedStack.element, this._height);
-          this._maximisedStack.updateSize(false);
-        }
-
         this.adjustColumnsResponsive();
       }
     }
@@ -1413,7 +1458,7 @@ export abstract class LayoutManager extends EventEmitter {
           minSizeUnit: config.minSizeUnit,
           id: config.id,
           maximised: config.maximised,
-          isClosable: config.isClosable,
+          isClosable: true,
           activeItemIndex: 0,
           header: undefined,
           popInParentIds: config.popInParentIds,
@@ -1476,6 +1521,9 @@ export abstract class LayoutManager extends EventEmitter {
    * @param positionAndSize - The width, height, left and top of Popout window
    * @param parentId -The id of the element this item will be appended to when popIn is called
    * @param indexInParent - The position of this item within its parent element
+   *
+   * Browser-window close uses the same docking rules as a header-created
+   * popout.
    */
 
   createPopout(
@@ -1499,6 +1547,19 @@ export abstract class LayoutManager extends EventEmitter {
         indexInParent,
       );
     }
+  }
+
+  /** @internal */
+  isPopoutSourceAttached(popout: BrowserPopout): boolean {
+    const source = this._popoutSourceItems.get(popout);
+    if (source === undefined) return false;
+    let item: ContentItem = source;
+    while (item !== this._groundItem) {
+      const parent: ContentItem | null = item.parent;
+      if (!parent?.contentItems.includes(item)) return false;
+      item = parent;
+    }
+    return true;
   }
 
   /** @internal */
@@ -1809,7 +1870,9 @@ export abstract class LayoutManager extends EventEmitter {
       ) {
         popout.rebaseReturnAfterDiscard(
           discardedIndex,
-          discarded.pendingReturnPercent,
+          parentItem instanceof RowOrColumn
+            ? discarded.pendingReturnPercent
+            : undefined,
         );
       }
     }
@@ -1880,8 +1943,8 @@ export abstract class LayoutManager extends EventEmitter {
   }
 
   /**
-   * Closes all Open Popouts
-   * Applications can call this method when a page is unloaded to remove its open popouts
+   * Dismisses all owned popouts, including non-closable tabs. Applications
+   * can use this method for shutdown.
    */
 
   closeAllOpenPopouts(): void {
@@ -1924,7 +1987,7 @@ export abstract class LayoutManager extends EventEmitter {
     failedPopouts: BrowserPopout[],
   ): { failed: boolean; error?: unknown } {
     try {
-      element.close();
+      BrowserPopout.closeForDiscard(element);
     } catch (error) {
       failedPopouts.push(element);
       return { failed: true, error };
@@ -2198,6 +2261,7 @@ export abstract class LayoutManager extends EventEmitter {
         this._maximisedStackBeforeDestroyedListener,
       );
       this._maximisedStack = undefined;
+      this.restoreMaximisedContainment();
     }
   }
 
@@ -2336,6 +2400,7 @@ export abstract class LayoutManager extends EventEmitter {
       throw new UnexpectedUndefinedError('LMMXI19993');
     } else {
       this._groundItem.element.prepend(stack.element);
+      this.applyMaximisedContainment(stack);
       const { width, height } = getElementWidthAndHeight(
         this._containerElement,
       );
@@ -2367,15 +2432,89 @@ export abstract class LayoutManager extends EventEmitter {
         } else {
           stack.parent.element.appendChild(stack.element);
         }
-        this.updateRootSize(true);
         this._maximisedStack = undefined;
         stack.off(
           'beforeItemDestroyed',
           this._maximisedStackBeforeDestroyedListener,
         );
+        this.restoreMaximisedContainment();
+        this.updateRootSize(true);
         stack.emit('minimised');
         this.emit('stateChanged');
       }
+    }
+  }
+
+  private applyMaximisedContainment(stack: Stack): void {
+    this.restoreMaximisedContainment();
+    if (this._groundItem === undefined) {
+      return;
+    }
+
+    const styleSnapshots: MaximisedInlinePropertySnapshot[] = [];
+    const captureAndSet = (
+      element: HTMLElement,
+      property: 'visibility' | 'pointer-events' | 'overflow',
+      nextValue: string,
+    ) => {
+      styleSnapshots.push({
+        element,
+        property,
+        value: element.style.getPropertyValue(property),
+        priority: element.style.getPropertyPriority(property),
+      });
+      element.style.setProperty(property, nextValue, 'important');
+    };
+
+    captureAndSet(this._groundItem.element, 'overflow', 'hidden');
+    for (const child of Array.from(this._groundItem.element.children)) {
+      if (child instanceof HTMLElement && child !== stack.element) {
+        captureAndSet(child, 'visibility', 'hidden');
+        captureAndSet(child, 'pointer-events', 'none');
+      }
+    }
+
+    let containerScroll: MaximisedContainmentState['containerScroll'];
+    if (this._containerElement !== document.body) {
+      containerScroll = {
+        element: this._containerElement,
+        scrollLeft: this._containerElement.scrollLeft,
+        scrollTop: this._containerElement.scrollTop,
+      };
+      captureAndSet(this._containerElement, 'overflow', 'hidden');
+      this._containerElement.scrollLeft = 0;
+      this._containerElement.scrollTop = 0;
+    }
+
+    this._maximisedContainmentState = {
+      styleSnapshots,
+      containerScroll,
+    };
+  }
+
+  private restoreMaximisedContainment(): void {
+    const state = this._maximisedContainmentState;
+    if (state === undefined) {
+      return;
+    }
+    this._maximisedContainmentState = undefined;
+
+    for (const snapshot of state.styleSnapshots) {
+      if (snapshot.value === '') {
+        snapshot.element.style.removeProperty(snapshot.property);
+      } else {
+        snapshot.element.style.setProperty(
+          snapshot.property,
+          snapshot.value,
+          snapshot.priority,
+        );
+      }
+    }
+
+    if (state.containerScroll !== undefined) {
+      state.containerScroll.element.scrollLeft =
+        state.containerScroll.scrollLeft;
+      state.containerScroll.element.scrollTop = state.containerScroll.scrollTop;
     }
   }
 
@@ -2390,18 +2529,14 @@ export abstract class LayoutManager extends EventEmitter {
       return;
     }
     const openPopouts: BrowserPopout[] = [];
+    const closedPopouts: BrowserPopout[] = [];
 
     for (const element of this._openPopouts) {
       try {
-        if (!element.getWindow().closed) {
-          openPopouts.push(element);
-        } else if (
-          element.closedWithFailedPopIn ||
-          element.isRestoringToParent
-        ) {
+        if (!element.getWindow().closed || !element.isCloseFinalised) {
           openPopouts.push(element);
         } else {
-          this.emit('windowClosed', element);
+          closedPopouts.push(element);
         }
       } catch {
         // Configured popouts remain serializable when popup creation is blocked.
@@ -2411,6 +2546,9 @@ export abstract class LayoutManager extends EventEmitter {
 
     if (this._openPopouts.length !== openPopouts.length) {
       this._openPopouts = openPopouts;
+      for (const popout of closedPopouts) {
+        this.emit('windowClosed', popout);
+      }
       this.emit('stateChanged');
     }
   }

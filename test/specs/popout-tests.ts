@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  expectTypeOf,
+  it,
+  vi,
+} from 'vitest';
 import {
   ComponentContainer,
   StrelitLayout,
@@ -8,10 +16,345 @@ import {
   resolveLayoutConfig,
   createLayoutConfigFromResolved,
   minifyResolvedLayoutConfig,
+  type BrowserPopout,
+  type LayoutManager,
+  type ResolvedLayoutConfig,
 } from '../../src';
 import { RowOrColumn } from '../../src/ts/items/row-or-column';
+import { DragListener } from '../../src/ts/utils/drag-listener';
+
+function saveMockLayoutForPopout(this: {
+  saveLayout(): ResolvedLayoutConfig;
+}): ResolvedLayoutConfig {
+  return this.saveLayout();
+}
 
 describe('BrowserPopout functionality (item.popout())', function () {
+  it.each([
+    'outer drag',
+    'inner drag',
+    'inner failure',
+    'outer drag focus throws',
+    'outer drag after sibling close',
+  ] as const)(
+    'returns protected content during browser Close with %s',
+    (scenario) => {
+      vi.useFakeTimers();
+      const outer = new StrelitLayout(document.createElement('div'));
+      const inner = new StrelitLayout(document.createElement('div'));
+      const dragListener = new DragListener(document.createElement('div'), []);
+      const component = (id: string) => ({
+        type: 'component' as const,
+        id,
+        componentType: 'testComponent',
+        isClosable: false,
+      });
+      const makeChild = (childLayout: StrelitLayout) => {
+        const child = {
+          closed: false,
+          beforeUnload: undefined as (() => void) | undefined,
+          __strelitInstance: childLayout,
+          addEventListener: (name: string, listener: () => void) => {
+            if (name === 'beforeunload') child.beforeUnload = listener;
+          },
+          removeEventListener: vi.fn(),
+        };
+        vi.spyOn(childLayout, 'closeWindow').mockImplementation(() => {
+          child.closed = true;
+        });
+        return child;
+      };
+      const outerWindow = makeChild(outer);
+      const innerWindow = makeChild(inner);
+      vi.spyOn(window, 'open')
+        .mockReturnValueOnce(outerWindow as unknown as Window)
+        .mockReturnValueOnce(innerWindow as unknown as Window);
+      const reportError = vi.fn();
+      vi.stubGlobal('reportError', reportError);
+      const geometry = { width: 400, height: 300, left: 0, top: 0 };
+      try {
+        outer.registerComponentFactoryFunction(
+          'testComponent',
+          () => undefined,
+        );
+        inner.registerComponentFactoryFunction(
+          'testComponent',
+          () => undefined,
+        );
+        layout.loadLayout({ settings: { popInOnClose: false } });
+        const removeSibling = scenario === 'outer drag after sibling close';
+        outer.loadLayout({
+          root: {
+            type: 'stack',
+            content: [
+              ...(removeSibling
+                ? [
+                    component('surviving-sibling'),
+                    { ...component('closed-sibling'), isClosable: true },
+                  ]
+                : []),
+              component('outer'),
+            ],
+          },
+        });
+        inner.loadLayout({
+          root: { type: 'stack', content: [component('inner')] },
+        });
+        layout.createPopout(
+          resolveLayoutConfig({ root: component('outer') }).root!,
+          geometry,
+          null,
+          null,
+        );
+        vi.advanceTimersByTime(10);
+        outer.createPopout(
+          resolveLayoutConfig({
+            root: {
+              ...component('inner'),
+              isClosable: scenario === 'inner failure',
+            },
+          }).root!,
+          geometry,
+          null,
+          null,
+        );
+        vi.advanceTimersByTime(10);
+
+        const failure = new Error('Nested close snapshot unavailable');
+        if (scenario === 'inner failure') {
+          vi.spyOn(inner, 'saveLayoutForPopout').mockImplementation(() => {
+            throw failure;
+          });
+        } else {
+          const dragOwner = scenario === 'inner drag' ? 'inner' : 'outer';
+          const draggingLayout = dragOwner === 'outer' ? outer : inner;
+          const draggingItem =
+            draggingLayout.findFirstComponentItemById(dragOwner)!;
+          if (scenario === 'outer drag focus throws') draggingItem.focus();
+          draggingLayout.startComponentDrag(
+            0,
+            0,
+            dragListener,
+            draggingItem,
+            draggingItem.parent!,
+          );
+          if (scenario === 'outer drag focus throws') {
+            draggingItem.on('focus', () => {
+              throw failure;
+            });
+          }
+          expect(() => draggingLayout.saveLayout()).toThrow(
+            /internal component drag/,
+          );
+          if (removeSibling) {
+            outer.findFirstComponentItemById('closed-sibling')!.close();
+          }
+        }
+
+        outerWindow.beforeUnload!();
+        outer.closeAllOpenPopouts();
+        outerWindow.closed = true;
+        vi.advanceTimersByTime(350);
+
+        if (
+          scenario === 'inner failure' ||
+          scenario === 'outer drag focus throws'
+        ) {
+          expect(reportError).toHaveBeenCalledExactlyOnceWith(failure);
+        } else {
+          expect(reportError).not.toHaveBeenCalled();
+        }
+        expect(layout.findFirstComponentItemById('outer')).toBeDefined();
+        expect(layout.findFirstComponentItemById('inner')).toBeDefined();
+        expect(
+          layout.findFirstComponentItemById('closed-sibling'),
+        ).toBeUndefined();
+        expect(layout.openPopouts).toHaveLength(0);
+      } finally {
+        dragListener.destroy();
+        inner.destroy();
+        outer.destroy();
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each([true, false])(
+    'preserves a returned tab position with an earlier protected tab=%s',
+    (earlierProtected) => {
+      vi.useFakeTimers();
+      try {
+        const tabs = ['A', 'B', 'C', 'D'].map((id) => ({
+          id,
+          type: 'component' as const,
+          componentType: 'testComponent',
+          isClosable: id === 'B' ? !earlierProtected : id !== 'C',
+        }));
+        const makeChild = (index: number) => ({
+          closed: false,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          __strelitInstance: {
+            isInitialised: true,
+            on: vi.fn(),
+            saveLayoutForPopout: saveMockLayoutForPopout,
+            saveLayout: () => resolveLayoutConfig({ root: tabs[index] }),
+          },
+        });
+        const earlier = makeChild(1);
+        const later = makeChild(2);
+        vi.spyOn(window, 'open')
+          .mockReturnValueOnce(earlier as unknown as Window)
+          .mockReturnValueOnce(later as unknown as Window);
+        layout.loadLayout({ root: { type: 'stack', content: tabs } });
+        layout.findFirstComponentItemById('B')!.popout();
+        layout.findFirstComponentItemById('C')!.popout();
+        vi.advanceTimersByTime(10);
+
+        const [first, second] = earlierProtected
+          ? [later, earlier]
+          : [earlier, later];
+        first.closed = true;
+        vi.advanceTimersByTime(300);
+        second.closed = true;
+        vi.advanceTimersByTime(300);
+
+        expect(layout.openPopouts).toHaveLength(0);
+        expect(layout.rootItem?.contentItems.map((tab) => tab.id)).toEqual(
+          earlierProtected ? ['A', 'B', 'C', 'D'] : ['A', 'C', 'D'],
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('keeps the zero-argument public signatures in the TypeScript source entry point', () => {
+    expectTypeOf<Parameters<BrowserPopout['close']>>().toEqualTypeOf<[]>();
+    expectTypeOf<Parameters<BrowserPopout['toConfig']>>().toEqualTypeOf<[]>();
+    expectTypeOf<Parameters<LayoutManager['saveLayout']>>().toEqualTypeOf<[]>();
+  });
+
+  it('keeps a protected component open on a direct close call', () => {
+    layout.loadLayout({
+      root: {
+        type: 'component',
+        id: 'protected-direct-close',
+        componentType: 'testComponent',
+        isClosable: false,
+      },
+    });
+    const component = layout.findFirstComponentItemById(
+      'protected-direct-close',
+    )!;
+    component.close();
+    expect(layout.findFirstComponentItemById(component.id)).toBe(component);
+    component.remove();
+    expect(layout.findFirstComponentItemById(component.id)).toBeUndefined();
+  });
+
+  it.each([true, false])(
+    'uses the cached snapshot for a parent save during child capture (unload=%s)',
+    (dispatchUnload) => {
+      vi.useFakeTimers();
+      const child = new StrelitLayout(document.createElement('div'));
+      child.registerComponentFactoryFunction('testComponent', () => undefined);
+      let beforeUnload: (() => void) | undefined;
+      const mockWindow = {
+        closed: false,
+        __strelitInstance: child,
+        addEventListener: (name: string, listener: () => void) => {
+          if (name === 'beforeunload') beforeUnload = listener;
+        },
+        removeEventListener: vi.fn(),
+      };
+      vi.spyOn(window, 'open').mockReturnValue(mockWindow as unknown as Window);
+      const component = {
+        type: 'component',
+        id: 'reentrant-snapshot',
+        componentType: 'testComponent',
+        isClosable: false,
+        componentState: { source: 'initial' },
+      } as const;
+      try {
+        layout.loadLayout({ openPopouts: [{ root: component }] });
+        child.loadLayout({ root: component });
+        vi.advanceTimersByTime(10);
+        const container = child.findFirstComponentItemById(
+          component.id,
+        )!.container;
+        const state = vi.fn(() => {
+          if (state.mock.calls.length === 1) {
+            expect(layout.saveLayout().openPopouts[0].root).toMatchObject({
+              componentState: { source: 'initial' },
+            });
+          }
+          return { source: 'child' };
+        });
+        container.stateRequestEvent = state;
+
+        if (dispatchUnload) beforeUnload?.();
+        mockWindow.closed = true;
+        vi.advanceTimersByTime(350);
+
+        expect(state).toHaveBeenCalledOnce();
+        expect(
+          layout.findFirstComponentItemById(component.id)?.toConfig(),
+        ).toMatchObject({
+          componentState: { source: 'child' },
+        });
+      } finally {
+        child.destroy();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('keeps current closability and other state when a child state callback fails during closure', () => {
+    layout.loadLayout({
+      root: {
+        type: 'stack',
+        content: [
+          {
+            type: 'component',
+            id: 'unreadable',
+            componentType: 'testComponent',
+            componentState: { cached: true },
+          },
+          {
+            type: 'component',
+            id: 'protected',
+            componentType: 'testComponent',
+            isClosable: false,
+          },
+        ],
+      },
+    });
+    const unreadable = layout.findFirstComponentItemById('unreadable')!;
+    const protectedItem = layout.findFirstComponentItemById('protected')!;
+    const stateError = new Error('component state unavailable');
+    unreadable.container.stateRequestEvent = () => {
+      throw stateError;
+    };
+    protectedItem.container.stateRequestEvent = () => ({ selection: 'latest' });
+    const reportStateError = vi.fn();
+
+    expect(() => layout.saveLayout()).toThrow(stateError);
+    expect(
+      layout.saveLayoutForPopout(reportStateError, vi.fn()).root?.content,
+    ).toMatchObject([
+      { id: 'unreadable', componentState: { cached: true } },
+      {
+        id: 'protected',
+        isClosable: false,
+        componentState: { selection: 'latest' },
+      },
+    ]);
+    expect(reportStateError).toHaveBeenCalledExactlyOnceWith(stateError);
+    expect(() => layout.saveLayout()).toThrow(stateError);
+  });
+
   let layout: StrelitLayout;
 
   beforeEach(function () {
@@ -217,80 +560,164 @@ describe('BrowserPopout functionality (item.popout())', function () {
     }
   });
 
-  it('restores a closed child from cached config after it becomes cross-origin', function () {
-    vi.useFakeTimers();
-    let inaccessible = false;
-    try {
-      const childLayout = {
-        isInitialised: true,
-        on: vi.fn(),
-        off: vi.fn(),
-        saveLayout: () =>
-          resolveLayoutConfig({
-            root: {
-              type: 'component',
-              id: 'cross-origin-return',
-              componentType: 'testComponent',
-            },
-          }),
-      };
-      const mockWindow = {
-        closed: false,
-        close: vi.fn(),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        document: {
-          createElement: () => document.createElement('div'),
-          body: document.createElement('body'),
-          head: document.createElement('head'),
-        },
-        location: { href: '' },
-      } as unknown as Window;
-      Object.defineProperty(mockWindow, '__strelitInstance', {
-        configurable: true,
-        get: () => {
-          if (inaccessible) {
-            throw new DOMException('Blocked by origin policy', 'SecurityError');
-          }
-          return childLayout;
-        },
-      });
-      vi.spyOn(window, 'open').mockReturnValue(mockWindow);
-      layout.loadLayout({
-        settings: { popInOnClose: true },
-        root: {
-          type: 'component',
-          id: 'cross-origin-host',
-          componentType: 'testComponent',
-        },
-        openPopouts: [
-          {
-            root: {
-              type: 'component',
-              id: 'cross-origin-return',
-              componentType: 'testComponent',
-            },
-            parentId: null,
+  it.each([
+    [false, true],
+    [true, true],
+    [false, false],
+    [true, false],
+  ])(
+    'waits for nested closure with popInOnClose=%s and an inaccessible child=%s',
+    function (popInOnClose, closeCrossOrigin) {
+      vi.useFakeTimers();
+      let inaccessible = false;
+      try {
+        const nestedWindow = { closed: false };
+        const childLayout = {
+          isInitialised: true,
+          on: vi.fn(),
+          off: vi.fn(),
+          width: 320,
+          height: 200,
+          layoutConfig: resolveLayoutConfig({}),
+          get openPopouts() {
+            return [
+              {
+                getWindow: () => nestedWindow,
+                _config: this.saveLayout().openPopouts[0],
+                _nestedWindows: [],
+              },
+            ];
           },
-        ],
-      });
-      vi.advanceTimersByTime(10);
-      expect(layout.openPopouts).toHaveLength(1);
+          saveLayoutForPopout: saveMockLayoutForPopout,
+          saveLayout: () =>
+            resolveLayoutConfig({
+              root: {
+                type: 'stack',
+                id: 'original-nested-stack',
+                popInParentIds: ['nested-return-location'],
+                content: [
+                  {
+                    type: 'component',
+                    id: 'cross-origin-return',
+                    isClosable: false,
+                    componentType: 'testComponent',
+                  },
+                  {
+                    type: 'component',
+                    id: 'closable-middle',
+                    componentType: 'testComponent',
+                  },
+                  {
+                    type: 'component',
+                    id: 'cross-origin-return-later',
+                    isClosable: false,
+                    componentType: 'testComponent',
+                  },
+                ],
+              },
+              openPopouts: [
+                {
+                  root: {
+                    type: 'component',
+                    id: 'nested-protected',
+                    isClosable: false,
+                    componentType: 'testComponent',
+                    componentState: { selection: 'latest' },
+                  },
+                  parentId: 'nested-return-location',
+                  indexInParent: 2,
+                },
+              ],
+            }),
+        };
+        const mockWindow = {
+          closed: false,
+          close: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          document: {
+            createElement: () => document.createElement('div'),
+            body: document.createElement('body'),
+            head: document.createElement('head'),
+          },
+          location: { href: '' },
+        } as unknown as Window;
+        Object.defineProperty(mockWindow, '__strelitInstance', {
+          configurable: true,
+          get: () => {
+            if (inaccessible) {
+              throw new DOMException(
+                'Blocked by origin policy',
+                'SecurityError',
+              );
+            }
+            return childLayout;
+          },
+        });
+        vi.spyOn(window, 'open').mockReturnValue(mockWindow);
+        layout.loadLayout({
+          settings: { popInOnClose },
+          root: {
+            type: 'component',
+            id: 'cross-origin-host',
+            componentType: 'testComponent',
+          },
+          openPopouts: [
+            {
+              root: {
+                type: 'component',
+                id: 'cross-origin-return',
+                isClosable: false,
+                componentType: 'testComponent',
+              },
+              parentId: null,
+            },
+          ],
+        });
+        vi.advanceTimersByTime(10);
+        expect(layout.openPopouts).toHaveLength(1);
+        if (closeCrossOrigin) {
+          expect(layout.saveLayout().openPopouts[0].openPopouts).toHaveLength(
+            1,
+          );
+        }
+        layout.openPopouts[0].close();
+        vi.advanceTimersByTime(50);
+        expect(mockWindow.closed).toBe(false);
 
-      inaccessible = true;
-      (mockWindow as Window & { closed: boolean }).closed = true;
-      vi.advanceTimersByTime(300);
+        inaccessible = closeCrossOrigin;
+        (mockWindow as Window & { closed: boolean }).closed = true;
+        vi.advanceTimersByTime(300);
+        expect(
+          layout.findFirstComponentItemById('nested-protected'),
+        ).toBeUndefined();
+        expect(layout.openPopouts).toHaveLength(1);
+        nestedWindow.closed = true;
+        vi.advanceTimersByTime(300);
 
-      expect(
-        layout.findFirstComponentItemById('cross-origin-return'),
-      ).toBeDefined();
-      expect(layout.openPopouts).toHaveLength(0);
-      expect(layout.saveLayout().openPopouts).toEqual([]);
-    } finally {
-      inaccessible = false;
-      vi.useRealTimers();
-    }
-  });
+        expect(
+          layout.findFirstComponentItemById('cross-origin-return'),
+        ).toBeDefined();
+        const nested = layout.findFirstComponentItemById('nested-protected');
+        expect(nested?.parent?.id).toBe('original-nested-stack');
+        expect(nested?.parent?.contentItems.map((item) => item.id)).toEqual([
+          'cross-origin-return',
+          ...(popInOnClose ? ['closable-middle'] : []),
+          'nested-protected',
+          'cross-origin-return-later',
+        ]);
+        expect(nested?.toConfig()).toMatchObject({
+          isClosable: false,
+          componentState: { selection: 'latest' },
+        });
+        expect(layout.openPopouts).toHaveLength(0);
+        expect(layout.saveLayout().openPopouts).toEqual([]);
+      } finally {
+        inaccessible = false;
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it('retains a real popout for retry when its child becomes inaccessible', function () {
     let childAccessThrows = false;
@@ -733,6 +1160,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
         closeWindow: vi.fn(),
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -793,6 +1221,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
         isInitialised: true,
         on: vi.fn(),
         off: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -822,7 +1251,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
     }
   });
 
-  it('keeps a closed child return intact when its component factory saves the parent layout', function () {
+  it('preserves sibling return order and emits each close once when callbacks save the parent layout', function () {
     vi.useFakeTimers();
     try {
       let factoryCalls = 0;
@@ -835,7 +1264,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
           savedInFactory = layout.saveLayout();
         }
       });
-      const mockWindow = {
+      const windowFixture = {
         closed: false,
         close: vi.fn(),
         addEventListener: vi.fn(),
@@ -848,7 +1277,8 @@ describe('BrowserPopout functionality (item.popout())', function () {
           close: vi.fn(),
         },
         location: { href: '' },
-      } as unknown as Window;
+      };
+      const mockWindow = windowFixture as unknown as Window;
       vi.spyOn(window, 'open').mockReturnValue(mockWindow);
       layout.loadLayout({
         settings: { popInOnClose: true },
@@ -865,6 +1295,11 @@ describe('BrowserPopout functionality (item.popout())', function () {
               id: 'reentrant-return',
               componentType: 'reentrant',
             },
+            {
+              type: 'component',
+              id: 'reentrant-anchor',
+              componentType: 'testComponent',
+            },
           ],
         },
       });
@@ -872,10 +1307,11 @@ describe('BrowserPopout functionality (item.popout())', function () {
         'reentrant-return',
       ) as ComponentItem;
       departing.popout();
-      mockWindow.__strelitInstance = {
+      const childLayout = {
         closeWindow: vi.fn(),
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -886,8 +1322,31 @@ describe('BrowserPopout functionality (item.popout())', function () {
           }),
         width: 320,
         height: 200,
-      } as never;
+      };
+      mockWindow.__strelitInstance = childLayout as never;
       vi.advanceTimersByTime(10);
+      const siblingWindow = {
+        ...windowFixture,
+        __strelitInstance: {
+          ...childLayout,
+          saveLayoutForPopout: saveMockLayoutForPopout,
+          saveLayout: () =>
+            resolveLayoutConfig({
+              root: {
+                type: 'component',
+                id: 'reentrant-side',
+                componentType: 'testComponent',
+              },
+            }),
+        },
+      } as unknown as Window;
+      vi.mocked(window.open).mockReturnValue(siblingWindow);
+      layout.findFirstComponentItemById('reentrant-side')!.popout();
+      vi.advanceTimersByTime(10);
+      const windowClosed = vi.fn(() => {
+        if (windowClosed.mock.calls.length === 1) layout.saveLayout();
+      });
+      layout.on('windowClosed', windowClosed);
       vi.spyOn(layout.openPopouts[0], 'getStrelitInstance').mockImplementation(
         () => {
           throw new Error('closed child is inaccessible');
@@ -903,6 +1362,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
         }
       });
       (mockWindow as Window & { closed: boolean }).closed = true;
+      (siblingWindow as Window & { closed: boolean }).closed = true;
 
       const saved = layout.saveLayout();
 
@@ -911,15 +1371,17 @@ describe('BrowserPopout functionality (item.popout())', function () {
       expect(savedDuringInsertion?.openPopouts).toHaveLength(0);
       expect(
         savedDuringInsertion?.root?.content.map((item) => item.id),
-      ).toEqual(['reentrant-side', 'reentrant-return']);
+      ).toEqual(['reentrant-side', 'reentrant-return', 'reentrant-anchor']);
       expect(
         layout.findFirstComponentItemById('reentrant-return'),
       ).toBeDefined();
       expect(layout.openPopouts).toHaveLength(0);
+      expect(windowClosed).toHaveBeenCalledTimes(2);
       expect(saved.root?.type).toBe('row');
       expect(saved.root?.content.map((item) => item.id)).toEqual([
         'reentrant-side',
         'reentrant-return',
+        'reentrant-anchor',
       ]);
     } finally {
       vi.useRealTimers();
@@ -1123,6 +1585,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       const childLayout = {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -1662,6 +2125,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
     const closeWindow = vi.fn();
     const childLayout = {
       isInitialised: false,
+      saveLayoutForPopout: saveMockLayoutForPopout,
       saveLayout: () =>
         resolveLayoutConfig({
           root: {
@@ -1765,6 +2229,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       const childLayout = {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -1870,6 +2335,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
     const childLayout = {
       isInitialised: true,
       on: vi.fn(),
+      saveLayoutForPopout: saveMockLayoutForPopout,
       saveLayout: () =>
         resolveLayoutConfig({
           root: {
@@ -1950,98 +2416,107 @@ describe('BrowserPopout functionality (item.popout())', function () {
     expect(childLayout.closeWindow).toHaveBeenCalledOnce();
   });
 
-  it('keeps a closed popout serializable when automatic pop-in binding fails', function () {
-    vi.useFakeTimers();
-    const reportError = vi.fn();
-    vi.stubGlobal('reportError', reportError);
-    try {
-      let beforeUnload: (() => void) | undefined;
-      let attempts = 0;
-      layout.registerComponentFactoryFunction('flaky-auto-popin', () => {
-        if (++attempts === 1) {
-          throw new Error('automatic pop-in bind failure');
-        }
-        return undefined;
-      });
-      const childLayout = {
-        isInitialised: true,
-        on: vi.fn(),
-        saveLayout: () =>
-          resolveLayoutConfig({
-            root: {
-              type: 'component',
-              id: 'failed-auto-popin',
-              componentType: 'flaky-auto-popin',
-            },
-          }),
-        closeWindow: vi.fn(),
-        width: 320,
-        height: 200,
-      };
-      const mockWindow = {
-        closed: false,
-        close: vi.fn(),
-        addEventListener: vi.fn((name: string, listener: () => void) => {
-          if (name === 'beforeunload') {
-            beforeUnload = listener;
+  it.each([false, true])(
+    'keeps a protected closed popout serializable when automatic binding fails with popInOnClose=%s',
+    function (popInOnClose) {
+      vi.useFakeTimers();
+      const reportError = vi.fn();
+      vi.stubGlobal('reportError', reportError);
+      try {
+        let beforeUnload: (() => void) | undefined;
+        let attempts = 0;
+        layout.registerComponentFactoryFunction('flaky-auto-popin', () => {
+          if (++attempts === 1) {
+            throw new Error('automatic pop-in bind failure');
           }
-        }),
-        removeEventListener: vi.fn(),
-        __strelitInstance: childLayout,
-        document: {
-          createElement: () => document.createElement('div'),
-          body: document.createElement('body'),
-          head: document.createElement('head'),
-          write: vi.fn(),
+          return undefined;
+        });
+        const childLayout = {
+          isInitialised: true,
+          on: vi.fn(),
+          saveLayoutForPopout: saveMockLayoutForPopout,
+          saveLayout: () =>
+            resolveLayoutConfig({
+              root: {
+                type: 'component',
+                id: 'failed-auto-popin',
+                isClosable: false,
+                componentType: 'flaky-auto-popin',
+              },
+            }),
+          closeWindow: vi.fn(),
+          width: 320,
+          height: 200,
+        };
+        const mockWindow = {
+          closed: false,
           close: vi.fn(),
-        },
-        location: { href: '' },
-      } as unknown as Window;
-      vi.spyOn(window, 'open').mockReturnValue(mockWindow);
-      layout.loadLayout({
-        settings: { popInOnClose: true },
-        root: {
-          type: 'component',
-          id: 'auto-popin-host',
-          componentType: 'testComponent',
-        },
-        openPopouts: [
-          {
-            root: {
-              type: 'component',
-              id: 'failed-auto-popin',
-              componentType: 'flaky-auto-popin',
-            },
-            parentId: null,
+          addEventListener: vi.fn((name: string, listener: () => void) => {
+            if (name === 'beforeunload') {
+              beforeUnload = listener;
+            }
+          }),
+          removeEventListener: vi.fn(),
+          __strelitInstance: childLayout,
+          document: {
+            createElement: () => document.createElement('div'),
+            body: document.createElement('body'),
+            head: document.createElement('head'),
+            write: vi.fn(),
+            close: vi.fn(),
           },
-        ],
-      });
-      const popout = layout.openPopouts[0];
-      vi.advanceTimersByTime(10);
+          location: { href: '' },
+        } as unknown as Window;
+        vi.spyOn(window, 'open').mockReturnValue(mockWindow);
+        layout.loadLayout({
+          settings: { popInOnClose },
+          root: {
+            type: 'component',
+            id: 'auto-popin-host',
+            componentType: 'testComponent',
+          },
+          openPopouts: [
+            {
+              root: {
+                type: 'component',
+                id: 'failed-auto-popin',
+                isClosable: false,
+                componentType: 'flaky-auto-popin',
+              },
+              parentId: null,
+            },
+          ],
+        });
+        const popout = layout.openPopouts[0];
+        vi.advanceTimersByTime(10);
 
-      (mockWindow as unknown as { closed: boolean }).closed = true;
-      beforeUnload?.();
-      expect(() => vi.advanceTimersByTime(50)).not.toThrow();
+        (mockWindow as unknown as { closed: boolean }).closed = true;
+        beforeUnload?.();
+        expect(() => vi.advanceTimersByTime(50)).not.toThrow();
 
-      expect(reportError).toHaveBeenCalledOnce();
-      expect(
-        layout.findFirstComponentItemById('failed-auto-popin'),
-      ).toBeUndefined();
-      expect(layout.saveLayout().openPopouts[0].root?.id).toBe(
-        'failed-auto-popin',
-      );
+        expect(reportError).toHaveBeenCalledOnce();
+        expect(
+          layout.findFirstComponentItemById('failed-auto-popin'),
+        ).toBeUndefined();
+        expect(layout.saveLayout().openPopouts[0].root?.id).toBe(
+          'failed-auto-popin',
+        );
 
-      expect(() => popout.popIn()).not.toThrow();
-      vi.advanceTimersByTime(50);
-      expect(
-        layout.findFirstComponentItemById('failed-auto-popin'),
-      ).toBeDefined();
-      expect(layout.openPopouts).toHaveLength(0);
-    } finally {
-      vi.unstubAllGlobals();
-      vi.useRealTimers();
-    }
-  });
+        expect(() => popout.popIn()).not.toThrow();
+        vi.advanceTimersByTime(50);
+        expect(
+          layout.findFirstComponentItemById('failed-auto-popin'),
+        ).toBeDefined();
+        expect(layout.openPopouts).toHaveLength(0);
+        beforeUnload?.();
+        vi.advanceTimersByTime(300);
+        expect(attempts).toBe(2);
+      } finally {
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it('restores a wrapped root without re-entering failed GroundItem sizing', function () {
     vi.useFakeTimers();
@@ -2049,6 +2524,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       const childLayout = {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -2122,6 +2598,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       const childLayout = {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -2201,6 +2678,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       const childLayout = {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -2270,6 +2748,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       const childLayout = {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -2356,6 +2835,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       const childLayout = {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -2456,6 +2936,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       const childLayout = {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -2532,6 +3013,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
     const closeWindow = vi.fn();
     const childLayout = {
       isInitialised: false,
+      saveLayoutForPopout: saveMockLayoutForPopout,
       saveLayout: () =>
         resolveLayoutConfig({
           root: {
@@ -2613,6 +3095,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       const setItem = vi.spyOn(Storage.prototype, 'setItem');
       const childLayout = {
         isInitialised: false,
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -2700,6 +3183,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       __strelitInstance: {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () => resolveLayoutConfig({}),
         closeWindow: () => {
           closeWindow();
@@ -2751,6 +3235,7 @@ describe('BrowserPopout functionality (item.popout())', function () {
       const childLayout = {
         isInitialised: true,
         on: vi.fn(),
+        saveLayoutForPopout: saveMockLayoutForPopout,
         saveLayout: () =>
           resolveLayoutConfig({
             root: {
@@ -2830,105 +3315,142 @@ describe('BrowserPopout functionality (item.popout())', function () {
     }
   });
 
-  it('continues close detection after a child-window reload', function () {
-    vi.useFakeTimers();
-    try {
-      let beforeUnload: (() => void) | undefined;
-      const setItem = vi.spyOn(Storage.prototype, 'setItem');
-      const childLayout = {
-        isInitialised: true,
-        on: vi.fn(),
-        saveLayout: () =>
-          resolveLayoutConfig({
-            root: {
-              type: 'component',
-              id: 'reload-popout',
-              componentType: 'testComponent',
-            },
-          }),
-        width: 320,
-        height: 200,
-      };
-      const mockWindow = {
-        closed: false,
-        close: vi.fn(),
-        addEventListener: vi.fn((name: string, listener: () => void) => {
-          if (name === 'beforeunload') {
-            beforeUnload = listener;
-          }
-        }),
-        removeEventListener: vi.fn(),
-        __strelitInstance: childLayout,
-        document: {
-          createElement: () => document.createElement('div'),
-          body: document.createElement('body'),
-          head: document.createElement('head'),
-          write: vi.fn(),
+  it.each([false, true])(
+    'continues close detection after a child-window reload with a fast close=%s',
+    function (fastClose) {
+      vi.useFakeTimers();
+      try {
+        let beforeUnload: (() => void) | undefined;
+        const setItem = vi.spyOn(Storage.prototype, 'setItem');
+        const childLayout = {
+          isInitialised: true,
+          on: vi.fn(),
+          saveLayoutForPopout: saveMockLayoutForPopout,
+          saveLayout: () =>
+            resolveLayoutConfig({
+              root: {
+                type: 'component',
+                id: 'reload-popout',
+                componentType: 'testComponent',
+              },
+            }),
+          width: 320,
+          height: 200,
+        };
+        const mockWindow = {
+          closed: false,
           close: vi.fn(),
-        },
-        location: { href: '' },
-      } as unknown as Window;
-      vi.spyOn(window, 'open').mockReturnValue(mockWindow);
-      layout.loadLayout({
-        settings: { popInOnClose: true },
-        root: {
-          type: 'component',
-          id: 'reload-popout',
-          componentType: 'testComponent',
-        },
-      });
-      const departing = layout.findFirstComponentItemById(
-        'reload-popout',
-      ) as ComponentItem;
-      const popout = departing.popout();
-      const closed = vi.fn();
-      popout.on('closed', closed);
-      vi.advanceTimersByTime(10);
-      expect(
-        layout.findFirstComponentItemById('reload-popout'),
-      ).toBeUndefined();
-      const storageKey = setItem.mock.calls.find(([key]) =>
-        key.startsWith('strelit-window-config-'),
-      )?.[0];
-      expect(storageKey).toBeDefined();
-      if (storageKey === undefined) {
-        throw new Error('Expected a popout storage key');
+          addEventListener: vi.fn((name: string, listener: () => void) => {
+            if (name === 'beforeunload') {
+              beforeUnload = listener;
+            }
+          }),
+          removeEventListener: vi.fn(),
+          __strelitInstance: childLayout,
+          document: {
+            createElement: () => document.createElement('div'),
+            body: document.createElement('body'),
+            head: document.createElement('head'),
+            write: vi.fn(),
+            close: vi.fn(),
+          },
+          location: { href: '' },
+        } as unknown as Window;
+        vi.spyOn(window, 'open').mockReturnValue(mockWindow);
+        layout.loadLayout({
+          settings: { popInOnClose: true },
+          root: {
+            type: 'component',
+            id: 'reload-popout',
+            componentType: 'testComponent',
+          },
+        });
+        const departing = layout.findFirstComponentItemById(
+          'reload-popout',
+        ) as ComponentItem;
+        const popout = departing.popout();
+        const closed = vi.fn();
+        popout.on('closed', closed);
+        vi.advanceTimersByTime(10);
+        expect(
+          layout.findFirstComponentItemById('reload-popout'),
+        ).toBeUndefined();
+        const storageKey = setItem.mock.calls.find(([key]) =>
+          key.startsWith('strelit-window-config-'),
+        )?.[0];
+        expect(storageKey).toBeDefined();
+        if (storageKey === undefined) {
+          throw new Error('Expected a popout storage key');
+        }
+        expect(layout.saveLayout().openPopouts[0].root?.id).toBe(
+          'reload-popout',
+        );
+
+        if (fastClose) {
+          beforeUnload?.();
+          mockWindow.__strelitInstance = {
+            ...childLayout,
+            saveLayoutForPopout: saveMockLayoutForPopout,
+            saveLayout: () =>
+              resolveLayoutConfig({
+                root: {
+                  type: 'component',
+                  id: 'reload-popout',
+                  componentType: 'testComponent',
+                  componentState: { document: 'replacement' },
+                  isClosable: false,
+                },
+              }),
+          } as never;
+          (mockWindow as Window & { closed: boolean }).closed = true;
+          vi.advanceTimersByTime(50);
+          expect(
+            layout.findFirstComponentItemById('reload-popout')?.toConfig(),
+          ).toMatchObject({
+            componentState: { document: 'replacement' },
+            isClosable: false,
+          });
+          expect(closed).toHaveBeenCalledOnce();
+          expect(localStorage.getItem(storageKey)).toBeNull();
+          return;
+        }
+
+        (
+          mockWindow as unknown as { __strelitInstance: unknown }
+        ).__strelitInstance = undefined;
+        beforeUnload?.();
+        vi.advanceTimersByTime(50);
+        expect(popout.toConfig().root?.id).toBe('reload-popout');
+        expect(closed).not.toHaveBeenCalled();
+        expect(
+          layout.findFirstComponentItemById('reload-popout'),
+        ).toBeUndefined();
+        expect(localStorage.getItem(storageKey)).not.toBeNull();
+
+        let childInstanceReads = 0;
+        Object.defineProperty(mockWindow, '__strelitInstance', {
+          configurable: true,
+          get: () => {
+            childInstanceReads++;
+            return undefined;
+          },
+        });
+        vi.advanceTimersByTime(500);
+        expect(childInstanceReads).toBeLessThanOrEqual(3);
+
+        (mockWindow as unknown as { closed: boolean }).closed = true;
+        vi.advanceTimersByTime(310);
+        expect(closed).toHaveBeenCalledOnce();
+        expect(
+          layout.findFirstComponentItemById('reload-popout'),
+        ).toBeDefined();
+        expect(localStorage.getItem(storageKey)).toBeNull();
+        vi.unstubAllGlobals();
+      } finally {
+        vi.useRealTimers();
       }
-      expect(layout.saveLayout().openPopouts[0].root?.id).toBe('reload-popout');
-
-      (
-        mockWindow as unknown as { __strelitInstance: unknown }
-      ).__strelitInstance = undefined;
-      beforeUnload?.();
-      vi.advanceTimersByTime(50);
-      expect(popout.toConfig().root?.id).toBe('reload-popout');
-      expect(closed).not.toHaveBeenCalled();
-      expect(
-        layout.findFirstComponentItemById('reload-popout'),
-      ).toBeUndefined();
-      expect(localStorage.getItem(storageKey)).not.toBeNull();
-
-      let childInstanceReads = 0;
-      Object.defineProperty(mockWindow, '__strelitInstance', {
-        configurable: true,
-        get: () => {
-          childInstanceReads++;
-          return undefined;
-        },
-      });
-      vi.advanceTimersByTime(500);
-      expect(childInstanceReads).toBeLessThanOrEqual(3);
-
-      (mockWindow as unknown as { closed: boolean }).closed = true;
-      vi.advanceTimersByTime(310);
-      expect(closed).toHaveBeenCalledOnce();
-      expect(layout.findFirstComponentItemById('reload-popout')).toBeDefined();
-      expect(localStorage.getItem(storageKey)).toBeNull();
-      vi.unstubAllGlobals();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+    },
+  );
 
   it('rebinds popIn once when a reload creates a new child layout', function () {
     vi.useFakeTimers();
@@ -3221,4 +3743,80 @@ describe('popout subwindow container selection', () => {
       hostContainer.remove();
     }
   });
+});
+
+describe('popout URL generation with hash-based routing', () => {
+  const originalHref = window.location.href;
+  let layout: StrelitLayout | undefined;
+
+  afterEach(() => {
+    layout?.destroy();
+    layout = undefined;
+    window.history.replaceState({}, '', originalHref);
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    {
+      name: 'hash route',
+      path: '/#/dashboard',
+      expectedHash: '#/dashboard',
+      expectedExistingParam: null,
+    },
+    {
+      name: 'hash route with query params',
+      path: '/#/route?tab=1',
+      expectedHash: '#/route?tab=1',
+      expectedExistingParam: null,
+    },
+    {
+      name: 'search params combined with hash route query params',
+      path: '/?existing=1#/route?tab=1',
+      expectedHash: '#/route?tab=1',
+      expectedExistingParam: '1',
+    },
+  ])(
+    'preserves $name when generating popout URLs',
+    ({ path, expectedHash, expectedExistingParam }) => {
+      window.history.replaceState({}, '', path);
+      const openWindow = vi.spyOn(window, 'open').mockReturnValue(null);
+
+      layout = new StrelitLayout(document.body);
+      layout.registerComponentFactoryFunction('testComponent', (container) => {
+        container.element.textContent = 'test';
+      });
+      layout.loadLayout({
+        root: {
+          type: 'stack',
+          content: [
+            {
+              type: 'component',
+              id: 'hashPopoutComponent',
+              componentType: 'testComponent',
+            },
+          ],
+        },
+        settings: {
+          blockedPopoutsThrowError: false,
+        },
+      });
+
+      const item = layout.findFirstComponentItemById(
+        'hashPopoutComponent',
+      ) as ComponentItem;
+      item.popout();
+
+      expect(openWindow).toHaveBeenCalledOnce();
+      const [popoutUrl] = openWindow.mock.calls[0];
+      expect(typeof popoutUrl).toBe('string');
+
+      const parsed = new URL(popoutUrl as string);
+      expect(parsed.searchParams.get('strelit-window')).toMatch(
+        /^strelit-window-config-[0-9a-f]{32}$/,
+      );
+      expect(parsed.searchParams.get('existing')).toBe(expectedExistingParam);
+      expect(parsed.hash).toBe(expectedHash);
+    },
+  );
 });

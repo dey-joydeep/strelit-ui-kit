@@ -216,4 +216,44 @@ describe('virtual layout popout bootstrap', () => {
       }
     },
   );
+
+  it.each([
+    {
+      name: 'hash route after search param',
+      buildUrl: (storageKey: string) =>
+        `/?strelit-window=${storageKey}#/dashboard`,
+    },
+    {
+      name: 'hash route with query params after search param',
+      buildUrl: (storageKey: string) =>
+        `/?strelit-window=${storageKey}#/route?tab=1`,
+    },
+    {
+      name: 'strelit-window inside hash route query params',
+      buildUrl: (storageKey: string) =>
+        `/#/route?tab=1&strelit-window=${storageKey}`,
+    },
+  ])('parses subwindow configuration for $name', async ({ buildUrl }) => {
+    const storageKey = 'strelit-window-config-hash-route-test';
+    const storedConfig = minifyResolvedLayoutConfig(
+      resolveLayoutConfig({
+        root: {
+          type: 'component',
+          componentType: 'testComponent',
+        },
+      }),
+    );
+    localStorage.setItem(storageKey, JSON.stringify(storedConfig));
+    history.replaceState({}, '', buildUrl(storageKey));
+    vi.resetModules();
+    const { createVirtualLayoutManagerConstructorParameters } =
+      await import('../../src/ts/virtual-layout');
+
+    const parameters = createVirtualLayoutManagerConstructorParameters(
+      document.createElement('div'),
+    );
+
+    expect(parameters.isSubWindow).toBe(true);
+    expect(parameters.subWindowLayoutConfig?.root?.type).toBe('component');
+  });
 });

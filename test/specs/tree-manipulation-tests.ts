@@ -604,6 +604,363 @@ describe('Runtime layout tree manipulation', function () {
     expect(layout.maximisedStack).toBeUndefined();
   });
 
+  it('contains maximised stacks inside non-body containers and restores scroll, overflow, and siblings on minimise', function () {
+    const nonBodyContainer = document.createElement('div');
+    nonBodyContainer.style.overflow = 'auto';
+    nonBodyContainer.scrollLeft = 18;
+    nonBodyContainer.scrollTop = 42;
+    document.body.appendChild(nonBodyContainer);
+    const nonBodyLayout = new StrelitLayout(nonBodyContainer);
+    nonBodyLayout.registerComponentFactoryFunction(
+      'testComponent',
+      () => undefined,
+    );
+
+    try {
+      nonBodyLayout.loadLayout({
+        root: {
+          type: 'row',
+          content: [
+            {
+              type: 'stack',
+              id: 'first',
+              content: [{ type: 'component', componentType: 'testComponent' }],
+            },
+            {
+              type: 'stack',
+              id: 'second',
+              content: [{ type: 'component', componentType: 'testComponent' }],
+            },
+          ],
+        },
+      });
+
+      const rootRow = nonBodyLayout.rootItem!;
+      const [first] = rootRow.contentItems as Stack[];
+      const groundElement = nonBodyLayout.groundItem!.element;
+
+      first.maximise();
+      expect(first.element.classList.contains('lm_maximised')).toBe(true);
+      expect(groundElement.firstElementChild).toBe(first.element);
+      expect(rootRow.element.style.display).toBe('');
+      expect(rootRow.element.style.visibility).toBe('hidden');
+      expect(rootRow.element.style.pointerEvents).toBe('none');
+      expect(groundElement.style.overflow).toBe('hidden');
+      expect(nonBodyContainer.style.overflow).toBe('hidden');
+      expect(nonBodyContainer.scrollLeft).toBe(0);
+      expect(nonBodyContainer.scrollTop).toBe(0);
+
+      first.minimise();
+      expect(first.element.classList.contains('lm_maximised')).toBe(false);
+      expect(rootRow.element.style.visibility).toBe('');
+      expect(rootRow.element.style.pointerEvents).toBe('');
+      expect(groundElement.style.overflow).toBe('');
+      expect(nonBodyContainer.style.overflow).toBe('auto');
+      expect(nonBodyContainer.scrollLeft).toBe(18);
+      expect(nonBodyContainer.scrollTop).toBe(42);
+    } finally {
+      nonBodyLayout.destroy();
+      nonBodyContainer.remove();
+    }
+  });
+
+  it('restores non-body container containment when a maximised stack is removed or layout is destroyed', function () {
+    const nonBodyContainer = document.createElement('div');
+    nonBodyContainer.style.overflow = 'scroll';
+    nonBodyContainer.scrollLeft = 12;
+    nonBodyContainer.scrollTop = 24;
+    document.body.appendChild(nonBodyContainer);
+    const nonBodyLayout = new StrelitLayout(nonBodyContainer);
+    nonBodyLayout.registerComponentFactoryFunction(
+      'testComponent',
+      () => undefined,
+    );
+
+    try {
+      nonBodyLayout.loadLayout({
+        root: {
+          type: 'row',
+          content: [
+            {
+              type: 'stack',
+              id: 'first',
+              content: [{ type: 'component', componentType: 'testComponent' }],
+            },
+            {
+              type: 'stack',
+              id: 'second',
+              content: [{ type: 'component', componentType: 'testComponent' }],
+            },
+          ],
+        },
+      });
+
+      const rootRow = nonBodyLayout.rootItem!;
+      const [first, second] = rootRow.contentItems as Stack[];
+      const groundElement = nonBodyLayout.groundItem!.element;
+
+      first.maximise();
+      expect(rootRow.element.style.getPropertyValue('visibility')).toBe(
+        'hidden',
+      );
+      expect(rootRow.element.style.getPropertyValue('pointer-events')).toBe(
+        'none',
+      );
+      expect(nonBodyContainer.style.overflow).toBe('hidden');
+
+      first.remove();
+      expect(nonBodyLayout.maximisedStack).toBeUndefined();
+      expect(rootRow.element.style.getPropertyValue('visibility')).toBe('');
+      expect(rootRow.element.style.getPropertyValue('pointer-events')).toBe('');
+      expect(groundElement.style.overflow).toBe('');
+      expect(nonBodyContainer.style.overflow).toBe('scroll');
+      expect(nonBodyContainer.scrollLeft).toBe(12);
+      expect(nonBodyContainer.scrollTop).toBe(24);
+
+      second.maximise();
+      expect(nonBodyContainer.style.overflow).toBe('hidden');
+      nonBodyLayout.destroy();
+      expect(nonBodyContainer.style.overflow).toBe('scroll');
+      expect(nonBodyContainer.scrollLeft).toBe(12);
+      expect(nonBodyContainer.scrollTop).toBe(24);
+    } finally {
+      if (!nonBodyLayout.isDestroyed) {
+        nonBodyLayout.destroy();
+      }
+      nonBodyContainer.remove();
+    }
+  });
+
+  it('overrides and restores !important inline overflow on non-body containers during maximise and minimise', function () {
+    const nonBodyContainer = document.createElement('div');
+    nonBodyContainer.style.setProperty('overflow', 'auto', 'important');
+    // jsdom's cssstyle drops !important priority on `overflow`; model real-browser
+    // priority tracking so capture and restoration of `!important` are verified.
+    let overflowPriority = 'important';
+    const originalSetProperty = nonBodyContainer.style.setProperty.bind(
+      nonBodyContainer.style,
+    );
+    const setPropertySpy = vi
+      .spyOn(nonBodyContainer.style, 'setProperty')
+      .mockImplementation((property, value, priority) => {
+        if (property === 'overflow') {
+          overflowPriority = priority ?? '';
+        }
+        originalSetProperty(property, value ?? null, priority);
+      });
+    vi.spyOn(nonBodyContainer.style, 'getPropertyPriority').mockImplementation(
+      (property) => (property === 'overflow' ? overflowPriority : ''),
+    );
+
+    document.body.appendChild(nonBodyContainer);
+    const nonBodyLayout = new StrelitLayout(nonBodyContainer);
+    nonBodyLayout.registerComponentFactoryFunction(
+      'testComponent',
+      () => undefined,
+    );
+
+    try {
+      nonBodyLayout.loadLayout({
+        root: {
+          type: 'row',
+          content: [
+            {
+              type: 'stack',
+              id: 'first',
+              content: [{ type: 'component', componentType: 'testComponent' }],
+            },
+            {
+              type: 'stack',
+              id: 'second',
+              content: [{ type: 'component', componentType: 'testComponent' }],
+            },
+          ],
+        },
+      });
+
+      const [first] = nonBodyLayout.rootItem!.contentItems as Stack[];
+
+      first.maximise();
+      expect(setPropertySpy).toHaveBeenCalledWith(
+        'overflow',
+        'hidden',
+        'important',
+      );
+      expect(nonBodyContainer.style.getPropertyValue('overflow')).toBe(
+        'hidden',
+      );
+      expect(nonBodyContainer.style.getPropertyPriority('overflow')).toBe(
+        'important',
+      );
+
+      setPropertySpy.mockClear();
+      first.minimise();
+      expect(setPropertySpy).toHaveBeenCalledWith(
+        'overflow',
+        'auto',
+        'important',
+      );
+      expect(nonBodyContainer.style.getPropertyValue('overflow')).toBe('auto');
+      expect(nonBodyContainer.style.getPropertyPriority('overflow')).toBe(
+        'important',
+      );
+    } finally {
+      nonBodyLayout.destroy();
+      nonBodyContainer.remove();
+    }
+  });
+
+  it('keeps maximised stack sized to root dimensions without zero or split resize spikes during setSize, updateRootSize, and sibling updates', function () {
+    const bindStyleBackedOffsets = (element: HTMLElement) => {
+      Object.defineProperty(element, 'offsetWidth', {
+        configurable: true,
+        get: () =>
+          element.style.display === 'none'
+            ? 0
+            : Number.parseFloat(element.style.width) || 0,
+      });
+      Object.defineProperty(element, 'offsetHeight', {
+        configurable: true,
+        get: () =>
+          element.style.display === 'none'
+            ? 0
+            : Number.parseFloat(element.style.height) || 0,
+      });
+    };
+
+    const nonBodyContainer = document.createElement('div');
+    nonBodyContainer.style.width = '400px';
+    nonBodyContainer.style.height = '300px';
+    bindStyleBackedOffsets(nonBodyContainer);
+    document.body.appendChild(nonBodyContainer);
+
+    const nonBodyLayout = new StrelitLayout(nonBodyContainer);
+    const virtualRoot = document.createElement('div');
+    nonBodyLayout.registerComponentFactoryFunction(
+      'virtualPanel',
+      () => ({ rootHtmlElement: virtualRoot }),
+      true,
+    );
+    nonBodyLayout.registerComponentFactoryFunction(
+      'testComponent',
+      () => undefined,
+    );
+
+    try {
+      nonBodyLayout.loadLayout({
+        dimensions: { headerHeight: 20, borderWidth: 0 },
+        root: {
+          type: 'row',
+          content: [
+            {
+              type: 'stack',
+              id: 'first',
+              size: '50%',
+              content: [
+                {
+                  type: 'component',
+                  id: 'first-comp',
+                  componentType: 'virtualPanel',
+                },
+              ],
+            },
+            {
+              type: 'stack',
+              id: 'second',
+              size: '50%',
+              content: [
+                {
+                  type: 'component',
+                  id: 'second-comp',
+                  componentType: 'testComponent',
+                },
+              ],
+            },
+          ],
+        },
+      });
+
+      const rootRow = nonBodyLayout.rootItem as RowOrColumn;
+      const [first, second] = rootRow.contentItems as Stack[];
+      const firstItem = first.contentItems[0] as ComponentItem;
+      const secondItem = second.contentItems[0] as ComponentItem;
+      const groundElement = nonBodyLayout.groundItem!.element;
+
+      for (const el of [
+        groundElement,
+        rootRow.element,
+        first.element,
+        second.element,
+        firstItem.element,
+        secondItem.element,
+      ]) {
+        bindStyleBackedOffsets(el);
+      }
+
+      nonBodyLayout.setSize(400, 300);
+      first.maximise();
+
+      expect(rootRow.element.offsetWidth).toBe(400);
+      expect(rootRow.element.offsetHeight).toBe(300);
+      expect(first.element.style.width).toBe('400px');
+      expect(first.element.style.height).toBe('300px');
+
+      const originalRecting = firstItem.container.virtualRectingRequiredEvent!;
+      const rectCalls: Array<{ width: number; height: number }> = [];
+      firstItem.container.virtualRectingRequiredEvent = (
+        container,
+        width,
+        height,
+      ) => {
+        rectCalls.push({ width, height });
+        originalRecting(container, width, height);
+      };
+      const resizeCalls: Array<{ width: number; height: number }> = [];
+      firstItem.container.on('resize', () => {
+        resizeCalls.push({
+          width: firstItem.container.width,
+          height: firstItem.container.height,
+        });
+      });
+
+      nonBodyLayout.setSize(800, 600);
+      expect(rootRow.element.offsetWidth).toBe(800);
+      expect(rootRow.element.offsetHeight).toBe(600);
+      expect(first.element.style.width).toBe('800px');
+      expect(first.element.style.height).toBe('600px');
+      expect(rectCalls).toEqual([{ width: 800, height: 580 }]);
+      expect(resizeCalls).toEqual([{ width: 800, height: 580 }]);
+
+      rectCalls.length = 0;
+      resizeCalls.length = 0;
+      nonBodyContainer.style.width = '1000px';
+      nonBodyContainer.style.height = '700px';
+      nonBodyLayout.updateRootSize(true);
+      expect(first.element.style.width).toBe('1000px');
+      expect(first.element.style.height).toBe('700px');
+      expect(rectCalls).toEqual([{ width: 1000, height: 680 }]);
+      expect(resizeCalls).toEqual([{ width: 1000, height: 680 }]);
+
+      rectCalls.length = 0;
+      resizeCalls.length = 0;
+      rootRow.updateSize(false);
+      expect(first.element.style.width).toBe('1000px');
+      expect(first.element.style.height).toBe('700px');
+      expect(rectCalls).toEqual([]);
+      expect(resizeCalls).toEqual([]);
+
+      first.minimise();
+      expect(nonBodyLayout.maximisedStack).toBeUndefined();
+      expect(rootRow.element.style.visibility).toBe('');
+      expect(rootRow.element.style.pointerEvents).toBe('');
+      expect(first.element.style.width).toBe('500px');
+      expect(first.element.style.height).toBe('700px');
+    } finally {
+      nonBodyLayout.destroy();
+      nonBodyContainer.remove();
+    }
+  });
+
   it('finds nested stacks in tree order before descending into later siblings', function () {
     layout.loadLayout({
       root: {

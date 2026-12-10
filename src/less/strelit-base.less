@@ -23,8 +23,53 @@
 @height5: 18px; // Appears 1 time
 @height6: 15px; // Appears 1 time
 
+:where(:root) {
+  --strelit-tab-height: 14px;
+  --strelit-tab-font-family: Arial, sans-serif;
+  --strelit-tab-font-size: 12px;
+  --strelit-control-size: 18px;
+  --strelit-close-tab-size: 11px;
+  --strelit-splitter-hover-opacity: 1;
+  --strelit-z-header: 1;
+  --strelit-z-splitter: 2;
+  --strelit-z-tabdropdown: 5;
+  --strelit-z-transition-indicator: 20;
+  --strelit-z-drag-proxy: 30;
+  --strelit-z-drop-target: 35;
+  --strelit-z-maximised: 40;
+  --strelit-z-popin: 9999;
+  --strelit-icon-color: #ffffff;
+  --strelit-surface-bg: transparent;
+  --strelit-content-bg: transparent;
+  --strelit-content-color: inherit;
+  --strelit-content-border-color: transparent;
+  --strelit-header-bg: transparent;
+  --strelit-header-selected-bg: #452500;
+  --strelit-header-maximised-bg: transparent;
+  --strelit-tab-bg: transparent;
+  --strelit-tab-color: inherit;
+  --strelit-tab-border-color: transparent;
+  --strelit-tab-active-bg: transparent;
+  --strelit-tab-active-color: inherit;
+  --strelit-tab-focused-bg: #354be3;
+  --strelit-splitter-bg: transparent;
+  --strelit-splitter-hover-bg: transparent;
+  --strelit-drop-target-outline-color: #cccccc;
+  --strelit-drop-target-shadow: none;
+  --strelit-drop-target-inner-bg: #000000;
+  --strelit-drag-proxy-shadow: none;
+  --strelit-transition-bg: #000000;
+  --strelit-transition-border-color: #555555;
+  --strelit-popin-bg: #000000;
+  --strelit-popin-border-color: transparent;
+}
+
 .lm_root {
   position: relative;
+}
+
+.lm_item {
+  contain: style;
 }
 
 .lm_row > .lm_item {
@@ -35,6 +80,7 @@
 .lm_content {
   overflow: hidden;
   position: relative;
+  contain: layout style;
 }
 
 // ".lm_dragging" is applied to BODY tag during Drag and is also directly applied to the root of the object being dragged
@@ -49,7 +95,7 @@
   position: absolute;
   top: 0;
   left: 0;
-  z-index: 40;
+  z-index: var(--strelit-z-maximised, 40);
 }
 
 .lm_maximise_placeholder {
@@ -59,7 +105,7 @@
 // Separator line (handle to change pane size)
 .lm_splitter {
   position: relative;
-  z-index: 2;
+  z-index: var(--strelit-z-splitter, 2);
   touch-action: none;
 
   &.lm_vertical {
@@ -90,7 +136,7 @@
 .lm_header {
   overflow: visible;
   position: relative;
-  z-index: 1;
+  z-index: var(--strelit-z-header, 1);
   user-select: none;
 
   [class^='lm_'] {
@@ -106,8 +152,8 @@
     > * {
       cursor: pointer;
       float: left;
-      width: @width4;
-      height: @height5;
+      width: var(--strelit-control-size, @width4);
+      height: var(--strelit-control-size, @height5);
       text-align: center;
     }
   }
@@ -115,18 +161,21 @@
   .lm_tabs {
     position: absolute;
     display: flex;
+    overflow-x: clip;
+    overflow-y: visible;
   }
 
   // Single Tab container. A single Tab is set for each pane, a group of Tabs are contained in ".lm_header"
   .lm_tab {
     cursor: pointer;
     float: left;
-    height: @height2;
+    height: var(--strelit-tab-height, @height2);
     margin-top: 1px;
     padding: 0px 10px 5px;
     padding-right: 25px;
     position: relative;
     touch-action: none;
+    min-width: 0;
 
     i {
       width: @width6;
@@ -148,6 +197,8 @@
       display: inline-block;
       overflow: hidden;
       text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 100%;
     }
 
     // Close Tab Icon
@@ -228,7 +279,7 @@
       .lm_tabs {
         transform-origin: left top;
         top: 0;
-        width: 1000px; /*hack*/
+        width: max-content;
       }
 
       .lm_controls {
@@ -319,14 +370,14 @@
   border-top: 5px dashed;
   border-right: 5px solid transparent;
   border-left: 5px solid transparent;
-  color: white; // Overriden in specific Themes
+  color: var(--strelit-icon-color, white); // Overriden in specific Themes
 }
 
 .lm_header .lm_tabdropdown_list {
   position: absolute;
   top: 20px;
   right: 0;
-  z-index: 5;
+  z-index: var(--strelit-z-tabdropdown, 5);
   overflow: hidden;
 
   .lm_tab {
@@ -353,7 +404,7 @@
   position: absolute;
   top: 0;
   left: 0;
-  z-index: 30;
+  z-index: var(--strelit-z-drag-proxy, 30);
 
   .lm_header {
     background: transparent;
@@ -369,7 +420,7 @@
 .lm_dropTargetIndicator {
   display: none;
   position: absolute;
-  z-index: 35;
+  z-index: var(--strelit-z-drop-target, 35);
   transition: all 200ms ease;
 
   // Inner Placeholder
@@ -389,7 +440,7 @@
   position: absolute;
   top: 0;
   left: 0;
-  z-index: 20;
+  z-index: var(--strelit-z-transition-indicator, 20);
 }
 
 // If a specific Pane is Popped Out, so move it to a different Browser Window, Icon to restore original position is:
@@ -399,7 +450,7 @@
   position: absolute;
   bottom: 0;
   right: 0;
-  z-index: 9999;
+  z-index: var(--strelit-z-popin, 9999);
 
   > * {
     width: @width0;

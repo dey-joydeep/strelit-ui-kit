@@ -216,12 +216,14 @@ _Can run independently or in parallel to deliver specialized panel widgets (`pac
 
 ---
 
-## 5. Planned Distribution Channels
+## 5. Distribution Channels
 
-The 1.0.0 library release is being prepared for npm and JSR. CDN URLs backed
-by npm should be published as examples only after the exact versioned assets
-are available and tested. Service terms, limits, and availability must be
-checked at release time.
+Strelit UI Kit 1.0.0 is published on npm and JSR, with release notes on
+GitHub. Strelit UI Kit 2.0.0 is planned. Use the corresponding npm version
+for browser styles when consuming the JSR package. Before publishing CDN
+examples for a new version, verify that the exact versioned assets are
+available and tested. Check service terms, limits, and availability at
+release time.
 
 ```mermaid
 graph TD
@@ -232,7 +234,7 @@ graph TD
 
 ### 5.1 Channel Roles
 
-| Channel              | Planned artifact                                | Browser styling                     |
+| Channel              | Artifact                                        | Browser styling                     |
 | :------------------- | :---------------------------------------------- | :---------------------------------- |
 | npm `strelit-ui-kit` | ESM, CommonJS, IIFE, declarations, and styles   | Base CSS plus one theme             |
 | JSR `@strelit/core`  | TypeScript source API                           | Load matching npm styles separately |

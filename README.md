@@ -16,21 +16,29 @@ Strelit UI Kit is a TypeScript docking and workspace layout library derived from
 
 ## Versioning
 
-This repository uses Strelit's own version line. It is not a continuation of an upstream "version 2" product name.
+This repository uses Strelit's own version line. **Strelit UI Kit 2.0.0** is
+the planned next Strelit release. **Golden Layout v2** refers to the upstream
+project.
 
 - `1.0.0` defines the first stable Strelit release, with its supported API, configuration, styling, and packaging boundary recorded in [the 1.0 contract](https://github.com/dey-joydeep/strelit-ui-kit/blob/main/docs/architecture/stable-contract-1.0.md).
 - After `1.0.0`, semantic versioning applies normally:
-  - major for breaking API, config, or styling changes
+  - major for breaking API, config, styling, or documented behavior changes
   - minor for backward-compatible features
   - patch for backward-compatible fixes
 
 See [VERSIONING.md](https://github.com/dey-joydeep/strelit-ui-kit/blob/main/VERSIONING.md) for the repo policy.
+See the [changelog](CHANGELOG.md) for release changes.
+
+## Installation
+
+Install the published npm package with `npm install strelit-ui-kit`.
+Strelit UI Kit 1.0.0 is available on [npm](https://www.npmjs.com/package/strelit-ui-kit),
+[JSR](https://jsr.io/@strelit/core), and
+[GitHub Releases](https://github.com/dey-joydeep/strelit-ui-kit/releases/tag/v1.0.0).
 
 ## Development
 
-Node.js 24.x is required. This release raises the previous Node.js 20.19
-minimum as the project's updated development and verification baseline; browser
-APIs and saved-layout formats are unchanged.
+Node.js 24.x is required for development and verification.
 
 Install dependencies:
 
@@ -79,7 +87,10 @@ both config-oriented and JSDOM-backed layout benchmarks.
 
 ## JSR core and browser styles
 
-The JSR distribution is configured as `@strelit/core` and contains the TypeScript API without CSS. Browser applications using it must also load the matching `strelit-ui-kit@1.0.0` npm release's base stylesheet and one theme. For a bundler, install `strelit-ui-kit` for its style assets and import:
+The JSR package `@strelit/core` contains the TypeScript API without CSS. Browser
+applications using it should load the base stylesheet and one theme from the
+same version of the `strelit-ui-kit` npm package. For a bundler, install that
+npm version for its style assets and import:
 
 ```typescript
 import 'strelit-ui-kit/dist/css/strelit-base.css';
@@ -94,6 +105,8 @@ Keep the JSR package and npm style asset versions aligned.
 - The original upstream license notices are preserved where required.
 
 ## Migration
+
+For a Strelit upgrade, see the [Strelit UI Kit 1.x to 2.0 migration guide](docs/migration/strelit-1-to-2.md).
 
 If you are moving an existing Golden Layout based application onto Strelit UI Kit:
 

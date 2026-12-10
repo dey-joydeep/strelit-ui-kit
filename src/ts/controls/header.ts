@@ -130,8 +130,6 @@ export class Header extends EventEmitter {
   /** @internal */
   private _rowColumnClosable = true;
   /** @internal */
-  private _canRemoveComponent: boolean;
-  /** @internal */
   private _side!: Side;
   /** @internal */
   private _leftRightSided!: boolean;
@@ -245,6 +243,7 @@ export class Header extends EventEmitter {
       (x, y, dragListener, item) =>
         this.handleTabInitiatedDragStartEvent(x, y, dragListener, item),
       () => this.processTabDropdownActiveChanged(),
+      () => this.updateTabSizes(),
     );
 
     this._show = settings.show;
@@ -259,8 +258,6 @@ export class Header extends EventEmitter {
     this._tabDropdownEnabled = settings.tabDropdownEnabled;
     this._tabDropdownLabel = settings.tabDropdownLabel;
     this.setSide(settings.side);
-
-    this._canRemoveComponent = this._configClosable;
 
     this._element = document.createElement('section');
     this._element.classList.add(DomConstants.ClassName.Header);
@@ -466,11 +463,6 @@ export class Header extends EventEmitter {
     if (this._closeButton !== null) {
       setElementDisplay(this._closeButton.element, isClosable ? '' : 'none');
     }
-    if (this._popoutButton !== null) {
-      setElementDisplay(this._popoutButton.element, isClosable ? '' : 'none');
-    }
-
-    this._canRemoveComponent = isClosable || this._tabsContainer.tabCount > 1;
   }
 
   /** @internal */
@@ -497,7 +489,8 @@ export class Header extends EventEmitter {
    * @internal
    */
   updateTabSizes(): void {
-    if (this._tabsContainer.tabCount > 0) {
+    const activeComponentItem = this._getActiveComponentItemEvent();
+    if (this._tabsContainer.tabCount > 0 && activeComponentItem !== undefined) {
       const headerHeight = this._show
         ? this._layoutManager.layoutConfig.dimensions.headerHeight
         : 0;
@@ -522,16 +515,13 @@ export class Header extends EventEmitter {
           this._tabControlOffset;
       }
 
-      this._tabsContainer.updateTabSizes(
-        availableWidth,
-        this._getActiveComponentItemEvent(),
-      );
+      this._tabsContainer.updateTabSizes(availableWidth, activeComponentItem);
     }
   }
 
   /** @internal */
   private handleTabInitiatedComponentRemoveEvent(componentItem: ComponentItem) {
-    if (this._canRemoveComponent) {
+    if (componentItem.isClosable) {
       if (this._componentRemoveEvent === undefined) {
         throw new UnexpectedUndefinedError('HHTCE22294');
       } else {
@@ -556,7 +546,7 @@ export class Header extends EventEmitter {
     dragListener: DragListener,
     componentItem: ComponentItem,
   ) {
-    if (!this._canRemoveComponent) {
+    if (!componentItem.reorderEnabled) {
       dragListener.cancelDrag();
     } else if (this._componentDragStartEvent === undefined) {
       throw new UnexpectedUndefinedError('HHTDSE22294');

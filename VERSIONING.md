@@ -1,12 +1,14 @@
 # Versioning Policy
 
-Strelit UI Kit uses its own product version line.
-
-It is not versioned as "Golden Layout v2" and should not inherit upstream product naming in release labels or documentation.
+Strelit UI Kit uses its own product version line. **Strelit UI Kit 2.0.0**
+names the planned Strelit release. **Golden Layout v2** names the upstream
+product series from which Strelit was derived.
 
 ## First stable release
 
-`1.0.0` is designated as the first stable Strelit release. Its supported API, configuration, styling, packaging, and migration boundary are defined in [the 1.0 contract](./docs/architecture/stable-contract-1.0.md). Publication is a separate release step.
+`1.0.0` was the first stable Strelit release. Its supported API,
+configuration, styling, packaging, and migration boundary are recorded in
+[the 1.0 contract](./docs/architecture/stable-contract-1.0.md).
 
 ## Release policy
 
@@ -24,5 +26,5 @@ It is not versioned as "Golden Layout v2" and should not inherit upstream produc
 ## Practical guidance
 
 - Keep `package.json` on a Strelit-native version number.
-- Do not describe this repository as "version 2" in docs, releases, or package metadata.
-- Document intentional breaking changes and migrations in the release notes and migration guide.
+- Include the product name when referring to Strelit UI Kit 2.0.0 or Golden Layout v2.
+- Document intentional breaking changes and migrations in the [changelog](./CHANGELOG.md), release notes, and migration guide.

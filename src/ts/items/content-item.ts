@@ -459,7 +459,8 @@ export abstract class ContentItem extends EventEmitter {
 
   /**
    * Removes the component from the layout and creates a new
-   * browser window with the component and its children inside
+   * browser window with the component and its children inside.
+   * The live parent docks non-closable tabs when that browser window closes.
    */
   popout(): BrowserPopout {
     const parentId = getUniqueId();

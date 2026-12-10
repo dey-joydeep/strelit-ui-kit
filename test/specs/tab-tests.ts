@@ -370,4 +370,91 @@ describe('Tabs configuration and behavior', function () {
       layout.findFirstComponentItemById('middle-click-close'),
     ).toBeUndefined();
   });
+
+  it('honors tabControlOffset on tabs container maxWidth and overflow threshold', function () {
+    layout.loadLayout({
+      settings: { tabOverlapAllowance: 0, tabControlOffset: 24 },
+      root: {
+        type: 'stack',
+        activeItemIndex: 1,
+        content: [
+          { type: 'component', componentType: 'testComponent', title: 'One' },
+          { type: 'component', componentType: 'testComponent', title: 'Two' },
+        ],
+      },
+    });
+    const stack = layout.rootItem as Stack;
+    const header = stack.header;
+    const tabs = header.tabs;
+    for (const tab of tabs) {
+      tab.element.style.marginRight = '0px';
+    }
+    vi.spyOn(header.element, 'offsetWidth', 'get').mockReturnValue(200);
+    vi.spyOn(
+      header.controlsContainerElement,
+      'offsetWidth',
+      'get',
+    ).mockReturnValue(50);
+    vi.spyOn(tabs[0].element, 'offsetWidth', 'get').mockReturnValue(70);
+    vi.spyOn(tabs[1].element, 'offsetWidth', 'get').mockReturnValue(60);
+
+    header.updateTabSizes();
+
+    // availableWidth = 200 - 50 - 24 = 126 < 130, so first tab overflows and maxWidth is 126px
+    expect(header.tabsContainerElement.style.maxWidth).toBe('126px');
+    expect(tabs[0].element.parentElement).not.toBe(header.tabsContainerElement);
+    expect(tabs[1].element.parentElement).toBe(header.tabsContainerElement);
+  });
+
+  it('constrains tabs container width in narrow headers across orientations to prevent controls overlap', function () {
+    const orientations: Array<{
+      show: 'top' | 'bottom' | 'left' | 'right';
+      axis: 'offsetWidth' | 'offsetHeight';
+    }> = [
+      { show: 'top', axis: 'offsetWidth' },
+      { show: 'bottom', axis: 'offsetWidth' },
+      { show: 'left', axis: 'offsetHeight' },
+      { show: 'right', axis: 'offsetHeight' },
+    ];
+
+    for (const { show, axis } of orientations) {
+      const scopedLayout = new StrelitLayout();
+      scopedLayout.registerComponentFactoryFunction('testComponent', () => {});
+      try {
+        scopedLayout.loadLayout({
+          settings: { tabOverlapAllowance: 0, tabControlOffset: 10 },
+          root: {
+            type: 'stack',
+            header: { show },
+            content: [
+              {
+                type: 'component',
+                componentType: 'testComponent',
+                title: 'Very Long Active Tab Title',
+              },
+            ],
+          },
+        });
+        const stack = scopedLayout.rootItem as Stack;
+        const header = stack.header;
+        header.tabs[0].element.style.marginRight = '0px';
+        vi.spyOn(header.element, axis, 'get').mockReturnValue(120);
+        vi.spyOn(header.controlsContainerElement, axis, 'get').mockReturnValue(
+          50,
+        );
+        vi.spyOn(header.tabs[0].element, 'offsetWidth', 'get').mockReturnValue(
+          180,
+        );
+
+        header.updateTabSizes();
+        expect(header.tabsContainerElement.style.maxWidth).toBe('60px');
+
+        vi.spyOn(header.element, axis, 'get').mockReturnValue(40);
+        header.updateTabSizes();
+        expect(header.tabsContainerElement.style.maxWidth).toBe('0px');
+      } finally {
+        scopedLayout.destroy();
+      }
+    }
+  });
 });
