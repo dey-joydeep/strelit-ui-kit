@@ -1307,6 +1307,57 @@ test('dragging the only tab between stacks leaves a saveable layout', async ({
   expect(runtimeErrors).toEqual([]);
 });
 
+test('rapid viewport resize and splitter drag batch cleanly without runtime errors', async ({
+  page,
+}) => {
+  const runtimeErrors: string[] = [];
+  page.on('pageerror', (error) => runtimeErrors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') {
+      runtimeErrors.push(message.text());
+    }
+  });
+
+  await page.goto('/');
+  const layoutRoot = page.locator('.lm_strelit.lm_root.lm_item');
+  await expect(layoutRoot).toBeVisible();
+  const initialBox = await layoutRoot.boundingBox();
+
+  // Rapidly resize the viewport in succession
+  await page.setViewportSize({ width: 900, height: 650 });
+  await page.setViewportSize({ width: 1020, height: 700 });
+  await page.setViewportSize({ width: 1120, height: 740 });
+  await expect
+    .poll(async () => (await layoutRoot.boundingBox())?.width)
+    .not.toBe(initialBox?.width);
+
+  // Drag a vertical splitter and immediately save layout
+  const splitter = page.locator('.lm_splitter.lm_vertical').first();
+  await expect(splitter).toBeVisible();
+  const box = await splitter.boundingBox();
+  if (box === null) {
+    throw new Error('Expected a visible vertical splitter');
+  }
+  const startX = box.x + box.width / 2;
+  const startY = box.y + box.height / 2;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX + 40, startY, { steps: 5 });
+  await page.mouse.up();
+
+  const saved = await page.evaluate(() => {
+    const app = window.strelitApiTestApp as unknown as {
+      _strelitLayout: {
+        saveLayout(): { resolved: boolean; root?: unknown };
+      };
+    };
+    return app._strelitLayout.saveLayout();
+  });
+  expect(saved.resolved).toBe(true);
+  expect(saved.root).toBeDefined();
+  expect(runtimeErrors).toEqual([]);
+});
+
 test('virtualizeHiddenTabs detaches inactive tab DOM and re-attaches on tab switch', async ({
   page,
 }) => {
