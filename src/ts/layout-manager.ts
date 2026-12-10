@@ -948,6 +948,30 @@ export abstract class LayoutManager extends EventEmitter {
    * @throws Error when the layout is not initialised or an internal component drag has temporarily detached an item.
    */
   saveLayout(): ResolvedLayoutConfig {
+    return this.saveLayoutInternal();
+  }
+
+  /** @internal Allows a popout snapshot to retain the layout if component state cannot be read. */
+  saveLayoutForPopout(
+    onStateError: (error: unknown) => void,
+    onNestedSnapshotFailure: () => void,
+  ): ResolvedLayoutConfig {
+    const drag = this._activeDragProxy;
+    if (this._internalComponentDragActive && drag !== undefined) {
+      try {
+        drag.cancel();
+      } catch (error) {
+        if (!drag.isComponentAttached) throw error;
+        onStateError(error);
+      }
+    }
+    return this.saveLayoutInternal(onStateError, onNestedSnapshotFailure);
+  }
+
+  private saveLayoutInternal(
+    onStateError?: (error: unknown) => void,
+    onNestedSnapshotFailure?: () => void,
+  ): ResolvedLayoutConfig {
     if (!this._isInitialised) {
       throw new Error("Can't create config, layout not yet initialised");
     } else {
@@ -966,7 +990,14 @@ export abstract class LayoutManager extends EventEmitter {
         popout.reconcileClosedWindowNow();
       }
       this._geometryBatchScheduler.flush();
-      const groundContent = this._groundItem.calculateConfigContent();
+      const previousHandler = this._snapshotStateErrorHandler;
+      this._snapshotStateErrorHandler = onStateError;
+      let groundContent: ResolvedRootItemConfig[];
+      try {
+        groundContent = this._groundItem.calculateConfigContent();
+      } finally {
+        this._snapshotStateErrorHandler = previousHandler;
+      }
 
       let rootItemConfig: ResolvedRootItemConfig | undefined;
       if (groundContent.length !== 1) {
@@ -979,7 +1010,7 @@ export abstract class LayoutManager extends EventEmitter {
        * Retrieve config for subwindows
        */
       this.reconcilePopoutWindows();
-      const openPopouts = this.getSavablePopoutConfigs(this._groundItem);
+      const openPopouts = this.getSavablePopoutConfigs(onNestedSnapshotFailure);
 
       const config: ResolvedLayoutConfig = {
         root: rootItemConfig,
@@ -998,28 +1029,30 @@ export abstract class LayoutManager extends EventEmitter {
     }
   }
 
+  private _snapshotStateErrorHandler: ((error: unknown) => void) | undefined;
+
+  /** @internal */
+  handleSnapshotStateError(error: unknown): boolean {
+    const handler = this._snapshotStateErrorHandler;
+    if (handler === undefined) return false;
+    handler(error);
+    return true;
+  }
+
   private getSavablePopoutConfigs(
-    groundItem: GroundItem,
+    onNestedSnapshotFailure?: () => void,
   ): ResolvedPopoutLayoutConfig[] {
     const openPopouts: ResolvedPopoutLayoutConfig[] = [];
     for (const element of this._openPopouts) {
       if (element.returnMarkerAbandoned || element.hasReturnedToParent) {
         continue;
       }
-      let initialised = false;
-      try {
-        initialised = element.getStrelitInstance().isInitialised;
-      } catch {
-        // A child instance is unavailable while its window is starting.
-      }
-      const popoutConfig = element.toConfig();
-      const parentId = popoutConfig.parentId;
-      const sourceAttached =
-        typeof parentId === 'string' &&
-        (groundItem.popInParentIds.includes(parentId) ||
-          groundItem.getItemsByPopInParentId(parentId).length > 0);
-      if (initialised || !sourceAttached || element.isRestoringToParent) {
-        openPopouts.push(popoutConfig);
+      if (!this.isPopoutSourceAttached(element)) {
+        openPopouts.push(
+          onNestedSnapshotFailure === undefined
+            ? element.toConfig()
+            : element.captureConfigForClose(onNestedSnapshotFailure),
+        );
       }
     }
     return openPopouts;
@@ -1497,6 +1530,9 @@ export abstract class LayoutManager extends EventEmitter {
    * @param positionAndSize - The width, height, left and top of Popout window
    * @param parentId -The id of the element this item will be appended to when popIn is called
    * @param indexInParent - The position of this item within its parent element
+   *
+   * Browser-window close uses the same docking rules as a header-created
+   * popout.
    */
 
   createPopout(
@@ -1520,6 +1556,19 @@ export abstract class LayoutManager extends EventEmitter {
         indexInParent,
       );
     }
+  }
+
+  /** @internal */
+  isPopoutSourceAttached(popout: BrowserPopout): boolean {
+    const source = this._popoutSourceItems.get(popout);
+    if (source === undefined) return false;
+    let item: ContentItem = source;
+    while (item !== this._groundItem) {
+      const parent: ContentItem | null = item.parent;
+      if (!parent?.contentItems.includes(item)) return false;
+      item = parent;
+    }
+    return true;
   }
 
   /** @internal */
@@ -1832,7 +1881,9 @@ export abstract class LayoutManager extends EventEmitter {
       ) {
         popout.rebaseReturnAfterDiscard(
           discardedIndex,
-          discarded.pendingReturnPercent,
+          parentItem instanceof RowOrColumn
+            ? discarded.pendingReturnPercent
+            : undefined,
         );
       }
     }
@@ -1903,8 +1954,8 @@ export abstract class LayoutManager extends EventEmitter {
   }
 
   /**
-   * Closes all Open Popouts
-   * Applications can call this method when a page is unloaded to remove its open popouts
+   * Dismisses all owned popouts, including non-closable tabs. Applications
+   * can use this method for shutdown.
    */
 
   closeAllOpenPopouts(): void {
@@ -1947,7 +1998,7 @@ export abstract class LayoutManager extends EventEmitter {
     failedPopouts: BrowserPopout[],
   ): { failed: boolean; error?: unknown } {
     try {
-      element.close();
+      BrowserPopout.closeForDiscard(element);
     } catch (error) {
       failedPopouts.push(element);
       return { failed: true, error };
@@ -2489,18 +2540,14 @@ export abstract class LayoutManager extends EventEmitter {
       return;
     }
     const openPopouts: BrowserPopout[] = [];
+    const closedPopouts: BrowserPopout[] = [];
 
     for (const element of this._openPopouts) {
       try {
-        if (!element.getWindow().closed) {
-          openPopouts.push(element);
-        } else if (
-          element.closedWithFailedPopIn ||
-          element.isRestoringToParent
-        ) {
+        if (!element.getWindow().closed || !element.isCloseFinalised) {
           openPopouts.push(element);
         } else {
-          this.emit('windowClosed', element);
+          closedPopouts.push(element);
         }
       } catch {
         // Configured popouts remain serializable when popup creation is blocked.
@@ -2510,6 +2557,9 @@ export abstract class LayoutManager extends EventEmitter {
 
     if (this._openPopouts.length !== openPopouts.length) {
       this._openPopouts = openPopouts;
+      for (const popout of closedPopouts) {
+        this.emit('windowClosed', popout);
+      }
       this.emit('stateChanged');
     }
   }

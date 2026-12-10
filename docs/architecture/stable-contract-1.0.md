@@ -1,6 +1,9 @@
 # Strelit UI Kit 1.0 supported contract
 
-This document defines the supported surface for the first stable Strelit UI Kit release. It is a Strelit contract, not a promise that every Golden Layout v1 or v2 API or incidental behavior is retained. The active Bridge phase in [product evolution policy](./product-evolution-policy.md) remains in force.
+This document records the historical supported surface for Strelit UI Kit 1.x.
+Golden Layout v1 and v2 applications use the migration tooling described below.
+The active Bridge phase is defined in the
+[product evolution policy](./product-evolution-policy.md).
 
 ## Public API and packaging
 
@@ -18,6 +21,13 @@ This document defines the supported surface for the first stable Strelit UI Kit 
 
 ## Versioning and release boundary
 
+The 1.0 popout guide documented that a non-closable component could not be
+popped out through the header. Strelit UI Kit 2.0 separates closability from
+header popout availability. See the [1.x to 2.0 migration guide](../migration/strelit-1-to-2.md)
+for the consumer impact, configuration changes, and regression coverage.
+
 The first published stable package is `1.0.0`; subsequent releases follow [semantic versioning policy](../../VERSIONING.md). Breaking changes to the supported API, saved configuration, styling namespace, package entry points, or documented consumer behavior require a new major version. Additive compatible features use a minor version; compatible fixes use a patch version.
 
-This contract does not itself claim that npm, JSR, CDN URLs, or downloadable archives have been published. Each channel becomes available only after its release artifact is verified and published. The separately named JSR package is planned as `@strelit/core`; its source typing checks must pass before publication. Native operating-system applications require a separate product decision.
+Version 1.0.0 was published as `strelit-ui-kit` on npm and `@strelit/core`
+on JSR. Each channel's release artifacts are verified separately. Native
+operating-system applications require a separate product decision.

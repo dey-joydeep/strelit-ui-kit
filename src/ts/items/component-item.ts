@@ -45,6 +45,8 @@ export class ComponentItem extends ContentItem {
   private _tab!: Tab;
   /** @internal */
   private _focused = false;
+  /** @internal */
+  private _detachedContainerFragment: DocumentFragment | undefined;
 
   /** Gets the component type. */
   get componentType(): ComponentType {
@@ -138,6 +140,7 @@ export class ComponentItem extends ContentItem {
       return;
     }
     this._container.destroy();
+    this.releaseDetachedContainerFragment();
     if (this._focused) {
       this.layoutManager.setFocusedComponentItem(undefined);
     }
@@ -168,10 +171,18 @@ export class ComponentItem extends ContentItem {
   /** Performs the to config operation. */
   toConfig(): ResolvedComponentItemConfig {
     const stateRequestEvent = this._container.stateRequestEvent;
-    const state =
-      stateRequestEvent === undefined
-        ? this._container.state
-        : stateRequestEvent();
+    let state: SerializableValue | undefined;
+    try {
+      const requestedState =
+        stateRequestEvent === undefined
+          ? this._container.state
+          : stateRequestEvent();
+      state = deepCloneValue(requestedState) as SerializableValue | undefined;
+    } catch (error) {
+      if (!this.layoutManager.handleSnapshotStateError(error)) throw error;
+      state = deepCloneValue(this._container.state) as
+        SerializableValue | undefined;
+    }
 
     const result: ResolvedComponentItemConfig = {
       type: ItemType.component,
@@ -187,15 +198,19 @@ export class ComponentItem extends ContentItem {
       title: this._title,
       header: createResolvedHeaderedItemConfigHeaderCopy(this._headerConfig),
       componentType: createComponentTypeCopy(this.componentType),
-      componentState: deepCloneValue(state) as SerializableValue | undefined,
+      componentState: state,
       popInParentIds: [...this.popInParentIds],
     };
 
     return result;
   }
 
-  /** Performs the close operation. */
+  /**
+   * Closes this component when it is closable. Use {@link ContentItem.remove}
+   * for explicit application-owned removal.
+   */
   close(): void {
+    if (!this.isClosable) return;
     if (this.parent === null) {
       throw new UnexpectedNullError('CIC68883');
     } else {
@@ -270,10 +285,12 @@ export class ComponentItem extends ContentItem {
   override hide(): void {
     super.hide();
     this._container.setVisibility(false);
+    this.detachContainerIfVirtualized();
   }
 
   /** @internal */
   override show(): void {
+    this.attachContainerIfDetached();
     super.show();
     this._container.setVisibility(true);
   }
@@ -331,6 +348,45 @@ export class ComponentItem extends ContentItem {
       const { width, height } = getElementWidthAndHeight(this.element);
       this._container.setSizeToNodeSize(width, height, force);
     }
+  }
+
+  /** @internal */
+  private detachContainerIfVirtualized(): void {
+    if (
+      this._isDestroyed ||
+      this.layoutManager.isDestroyed ||
+      !this.layoutManager.layoutConfig.settings.virtualizeHiddenTabs ||
+      this.element.style.display !== 'none'
+    ) {
+      return;
+    }
+    const containerElement = this._container.element;
+    if (containerElement.parentNode === this.element) {
+      this._detachedContainerFragment ??= document.createDocumentFragment();
+      this._detachedContainerFragment.appendChild(containerElement);
+    }
+  }
+
+  /** @internal */
+  private attachContainerIfDetached(): void {
+    const fragment = this._detachedContainerFragment;
+    if (fragment === undefined) {
+      return;
+    }
+    if (this._container.element.parentNode === fragment) {
+      this.element.appendChild(fragment);
+    }
+    this._detachedContainerFragment = undefined;
+  }
+
+  /** @internal */
+  private releaseDetachedContainerFragment(): void {
+    const fragment = this._detachedContainerFragment;
+    if (fragment === undefined) {
+      return;
+    }
+    fragment.replaceChildren();
+    this._detachedContainerFragment = undefined;
   }
 }
 

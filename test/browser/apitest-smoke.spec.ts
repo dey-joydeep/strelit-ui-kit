@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import type { ComponentItem } from '../../src';
 
 test('within-stack drag keeps visible, runtime, and saved tab order aligned', async ({
   page,
@@ -380,6 +381,94 @@ test('the child pop-in button returns a stack when popInOnClose is disabled', as
   await expect(page.locator('#layoutSummary')).toContainText('0 pop-outs');
   await expect.poll(() => child.isClosed()).toBe(true);
 });
+
+for (const popInOnClose of [false, true]) {
+  test(`native pop-out Close uses current child closability with popInOnClose=${popInOnClose}`, async ({
+    page,
+  }) => {
+    const runtimeErrors: string[] = [];
+    page.on('pageerror', (error) => runtimeErrors.push(error.message));
+    await page.goto('/');
+    const tabs = [
+      { id: 'a', title: 'A', isClosable: false },
+      { id: 'b', title: 'B', isClosable: true },
+      { id: 'c', title: 'C', isClosable: false },
+    ];
+    await page.locator('#configEditor').fill(
+      JSON.stringify({
+        settings: { popoutWholeStack: true, popInOnClose },
+        root: {
+          type: 'stack',
+          content: tabs.map((tab) => ({
+            ...tab,
+            type: 'component',
+            componentType: 'text',
+            componentState: { text: tab.title },
+          })),
+        },
+      }),
+    );
+    await page.locator('#applyConfigButton').click();
+    const tabsInParent = page.locator('#layoutContainer .lm_tab');
+    await expect(tabsInParent).toHaveText(['A', 'B', 'C']);
+    const [child] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.locator('#layoutContainer .lm_popout').click(),
+    ]);
+    child.on('pageerror', (error) => runtimeErrors.push(error.message));
+    await expect(child.locator('.lm_tab')).toHaveCount(3);
+    await expect(page.locator('#layoutContainer .lm_tab')).toHaveCount(0);
+    await child.reload();
+    await expect(child.locator('.lm_tab')).toHaveCount(3);
+    await expect
+      .poll(() =>
+        child.evaluate(() =>
+          window.strelitApiTestApp.layout.hasEventListener('popIn'),
+        ),
+      )
+      .toBe(true);
+    await child.evaluate(() => {
+      const stack = window.strelitApiTestApp.layout.rootItem!;
+      for (const item of stack.contentItems.slice(1) as ComponentItem[]) {
+        item.container.replaceComponent({
+          type: 'component',
+          componentType: 'text',
+          title: item.title,
+          isClosable: !item.isClosable,
+          componentState: { text: item.title },
+        });
+        if (item.id === 'b') {
+          item.container.stateRequestEvent = () => ({
+            text: 'edited in child',
+          });
+        }
+      }
+    });
+    await child.close({ runBeforeUnload: true });
+    await expect.poll(() => child.isClosed()).toBe(true);
+    await expect(page.locator('#layoutSummary')).toContainText('0 pop-outs');
+    const saved = await page.evaluate(
+      () => window.strelitApiTestApp.layout.saveLayout().root,
+    );
+    const expected = [
+      { id: 'a', isClosable: false, componentState: { text: 'A' } },
+      {
+        id: 'b',
+        isClosable: false,
+        componentState: { text: 'edited in child' },
+      },
+    ];
+    if (popInOnClose) {
+      expected.push({
+        id: 'c',
+        isClosable: true,
+        componentState: { text: 'C' },
+      });
+    }
+    expect(saved).toMatchObject({ type: 'stack', content: expected });
+    expect(runtimeErrors).toEqual([]);
+  });
+}
 
 test('closing the right-hand pop-out restores its original row position', async ({
   page,
@@ -990,17 +1079,13 @@ test('workbench keeps the selected component after an earlier tab closes', async
   await expect(page.locator('#apiTargetSelect option').first()).toContainText(
     'Fnts 100',
   );
-  await page.selectOption('#apiTargetSelect', '1');
-  const selectedLabel = await page
-    .locator('#apiTargetSelect option:checked')
-    .textContent();
-  const selectedTitle = selectedLabel!.replace(/^\d+\. /u, '');
+  await page.selectOption('#apiTargetSelect', { label: '3. Details' });
   await page.locator('.lm_tab[title="Fnts 100"] .lm_close_tab').click();
   await expect(page.locator('#layoutSummary')).toContainText('9 components');
   await expect(page.locator('#apiTargetSelect option:checked')).toContainText(
-    selectedTitle,
+    'Details',
   );
-  await expect(page.locator('#apiTargetSelect')).toHaveValue('0');
+  await expect(page.locator('#apiTargetSelect')).toHaveValue('1');
 
   await page.selectOption('#apiActionSelect', 'rename');
   await page.locator('#apiActionValue').fill('Selected stays selected');
@@ -1014,6 +1099,9 @@ test('workbench keeps the selected component after an earlier tab closes', async
 
   await page.selectOption('#apiActionSelect', 'close');
   await page.locator('#apiRunButton').click();
+  await expect(
+    page.locator('.lm_tab[title="Selected stays selected"]'),
+  ).toHaveCount(0);
   await expect(page.locator('#apiTargetSelect')).toHaveValue('');
   await page.locator('#apiRunButton').click();
   await expect(page.locator('#workbenchStatus')).toContainText(
@@ -1267,5 +1355,81 @@ test('rapid viewport resize and splitter drag batch cleanly without runtime erro
   });
   expect(saved.resolved).toBe(true);
   expect(saved.root).toBeDefined();
+  expect(runtimeErrors).toEqual([]);
+});
+
+test('virtualizeHiddenTabs detaches inactive tab DOM and re-attaches on tab switch', async ({
+  page,
+}) => {
+  const runtimeErrors: string[] = [];
+  page.on('pageerror', (error) => runtimeErrors.push(error.message));
+  await page.goto('/');
+  await page.selectOption('#layoutSelect', 'miniStack');
+  await page.locator('#loadLayoutButton').click();
+  await expect(page.locator('.lm_stack .lm_tab')).toHaveCount(2);
+
+  await page.evaluate(() => {
+    const layout = window.strelitApiTestApp._strelitLayout;
+    const saved = layout.saveLayout();
+    const stackRoot = saved.root as {
+      content: Array<{
+        componentType: unknown;
+        title: string;
+        componentState?: unknown;
+      }>;
+    };
+    layout.loadLayout({
+      settings: {
+        virtualizeHiddenTabs: true,
+      },
+      root: {
+        type: 'stack',
+        activeItemIndex: 0,
+        content: stackRoot.content.map((item) => ({
+          type: 'component',
+          componentType: item.componentType as string,
+          title: item.title,
+          componentState: item.componentState as string,
+        })),
+      },
+    });
+  });
+
+  await expect(page.locator('.lm_stack .lm_tab')).toHaveCount(2);
+
+  const readConnectionState = () =>
+    page.evaluate(() => {
+      const stack = window.strelitApiTestApp._strelitLayout.rootItem as {
+        contentItems: Array<{
+          title: string;
+          container: { element: HTMLElement };
+        }>;
+      };
+      return stack.contentItems.map((item) => ({
+        title: item.title,
+        connected: item.container.element.isConnected,
+        domCount: document.querySelectorAll('.lm_content').length,
+      }));
+    });
+
+  expect(await readConnectionState()).toEqual([
+    { title: 'Overview', connected: true, domCount: 1 },
+    { title: 'Details', connected: false, domCount: 1 },
+  ]);
+
+  await page.locator('.lm_stack .lm_tab[title="Details"]').click();
+
+  expect(await readConnectionState()).toEqual([
+    { title: 'Overview', connected: false, domCount: 1 },
+    { title: 'Details', connected: true, domCount: 1 },
+  ]);
+
+  await page.locator('.lm_stack .lm_tab[title="Overview"]').click();
+
+  expect(await readConnectionState()).toEqual([
+    { title: 'Overview', connected: true, domCount: 1 },
+    { title: 'Details', connected: false, domCount: 1 },
+  ]);
+
   expect(runtimeErrors).toEqual([]);
 });

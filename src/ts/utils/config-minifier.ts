@@ -55,6 +55,7 @@ const configMinifierKeys: readonly string[] = [
   'show',
   'popInOnClose',
   'closePopoutsOnUnload',
+  'virtualizeHiddenTabs',
 ];
 
 const configMinifierValues: readonly (boolean | string)[] = [
