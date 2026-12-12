@@ -349,6 +349,40 @@ describe('Workspace primitives', () => {
     ).toEqual(['B', 'Keep', 'A']);
     history.destroy();
   });
+  it.each([0, 1])(
+    'cleans a failed Undo binding at index %i when its stack closes',
+    (index) => {
+      const layout = mk();
+      const history = new ClosedPanelHistory();
+      const releaseFailedRestore = vi.fn();
+      let closeDestination = false;
+      layout.registerComponentFactoryFunction('restored', (container) => {
+        if (!closeDestination) return;
+        closeDestination = false;
+        container.on('beforeComponentRelease', releaseFailedRestore);
+        itm(layout, 0).close();
+      });
+      history.attach(layout);
+      const tabs: [string, string][] = [['p', 'B']];
+      tabs.splice(index, 0, ['restored', 'A']);
+      ld(layout, ...tabs);
+      itm(layout, index).close();
+      closeDestination = true;
+
+      expect(() => history.undo()).toThrow(/stack was destroyed/i);
+      expect(releaseFailedRestore).toHaveBeenCalledOnce();
+      expect(layout.rootItem).toBeUndefined();
+      expect(history.size).toBe(2);
+      expect(history.undo()).toBe(true);
+      expect(history.undo()).toBe(true);
+      expect(
+        layout.rootItem!.contentItems.map(
+          (item) => (item as unknown as Itm).container.title,
+        ),
+      ).toEqual(tabs.map(([, title]) => title));
+      history.destroy();
+    },
+  );
   it('CommandRegistry routes main & popout shortcuts and editable boundaries', async () => {
     const l = mk('First', 'Second'),
       pop = mk('Pop1'),
