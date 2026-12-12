@@ -8,6 +8,8 @@ import {
   type StrelitLayoutComponentFactoryFunction,
   type StrelitLayoutVirtualComponent,
 } from '../strelit-layout';
+import { BindError } from '../errors/external-error';
+import { I18nStringId, i18nStrings } from '../utils/i18n-strings';
 import { type SerializableValue } from '../utils/types';
 
 /** Lazy loader function that creates or asynchronously resolves a component. @public */
@@ -90,7 +92,14 @@ export class LazyPanelRegistry {
       throw new Error(`Duplicate panel type "${type}"`);
     for (const [l, u] of this._boundLayouts) if (l.isDestroyed) u();
     const v = descriptor.virtual ?? false;
-    for (const l of this._boundLayouts.keys()) this.assertVirtual(l, type, v);
+    for (const l of this._boundLayouts.keys()) {
+      this.preflightFactory(
+        l,
+        new Set(l.getRegisteredComponentTypeNames()),
+        type,
+        v,
+      );
+    }
     this._descriptors.set(type, descriptor as unknown as PanelDescriptor);
     for (const l of this._boundLayouts.keys()) this.bindDescriptor(l, type);
   }
@@ -190,6 +199,14 @@ export class LazyPanelRegistry {
     for (const [l, u] of this._boundLayouts) if (l.isDestroyed) u();
     if (layout.isDestroyed) return () => {};
     if (this._boundLayouts.has(layout)) return this._boundLayouts.get(layout)!;
+    const registered = new Set(layout.getRegisteredComponentTypeNames());
+    for (const [type, descriptor] of this._descriptors)
+      this.preflightFactory(
+        layout,
+        registered,
+        type,
+        descriptor.virtual ?? false,
+      );
     for (const type of this._descriptors.keys())
       this.bindDescriptor(layout, type);
     const unbind = (): void => {
@@ -212,6 +229,18 @@ export class LazyPanelRegistry {
     this._descriptors.clear();
   }
 
+  private preflightFactory(
+    layout: StrelitLayout,
+    registered: ReadonlySet<string>,
+    type: string,
+    virtual: boolean,
+  ): void {
+    if (!this.assertVirtual(layout, type, virtual) && registered.has(type)) {
+      throw new BindError(
+        `${i18nStrings[I18nStringId.ComponentIsAlreadyRegistered]}: ${type}`,
+      );
+    }
+  }
   private assertVirtual(l: StrelitLayout, type: string, v: boolean): boolean {
     const prev = this._types.get(l)?.get(type);
     if (prev !== undefined && prev !== v)

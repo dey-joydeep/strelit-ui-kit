@@ -47,12 +47,14 @@ export class ClosedPanelHistory {
   private _layout: StrelitLayout | undefined;
   private _detachCurrent: (() => void) | undefined;
   private _destroyed = false;
+  private _restoring = false;
 
   /** Returns whether there is at least one closed panel that can be restored. */
   get canUndo(): boolean {
     if (this._layout?.isDestroyed) this._detachCurrent?.();
     return (
       !this._destroyed &&
+      !this._restoring &&
       !!this._layout &&
       !this._layout.isDestroyed &&
       this._entries.length > 0
@@ -118,6 +120,13 @@ export class ClosedPanelHistory {
       if (!ContentItem.isComponentItem(t) || layout.isPopoutSourceTransfer(t))
         return;
       if (captureFailed.delete(t)) return;
+      // A replaced root may still have parent pointers while it is disposed.
+      let current: ContentItem = t;
+      while (current !== layout.rootItem) {
+        const parent = current.parent;
+        if (!parent?.contentItems.includes(current)) return;
+        current = parent;
+      }
       const cfg = t.toConfig();
       const p = t.parent;
       const stack = p && ContentItem.isStack(p) ? p : undefined;
@@ -162,7 +171,7 @@ export class ClosedPanelHistory {
   /** Restores the most recently closed panel into its original stack or a fallback stack/root. */
   undo(): boolean {
     if (this._layout?.isDestroyed) this._detachCurrent?.();
-    if (this._destroyed || !this._layout) return false;
+    if (this._destroyed || this._restoring || !this._layout) return false;
     const entry = this._entries[this._entries.length - 1];
     if (!entry) return false;
     const { snapshot: s, stack } = entry;
@@ -176,9 +185,19 @@ export class ClosedPanelHistory {
     const len = target?.contentItems.length ?? 0;
     const idx =
       s.index === undefined ? undefined : Math.max(0, Math.min(s.index, len));
-    if (target) target.addItem(cfg, idx);
-    else this._layout.addItem(cfg);
-    return (this._entries.pop(), entry.unbind?.(), true);
+    this._restoring = true;
+    try {
+      if (target) target.addItem(cfg, idx);
+      else this._layout.addItem(cfg);
+      const restoredIndex = this._entries.indexOf(entry);
+      if (restoredIndex !== -1) {
+        this._entries.splice(restoredIndex, 1);
+        entry.unbind?.();
+      }
+      return true;
+    } finally {
+      this._restoring = false;
+    }
   }
 
   /** Clears all recorded snapshots. */

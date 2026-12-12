@@ -261,6 +261,94 @@ describe('Workspace primitives', () => {
     );
     history.destroy();
   });
+  it('releases a virtual binding when its default title observer throws', () => {
+    const layout = mk();
+    const registry = new LazyPanelRegistry();
+    const root = dv('failed-title-root');
+    const released = vi.fn();
+    const error = new Error('title observer failed');
+    registry.register({
+      type: 'with-title',
+      title: 'Default',
+      virtual: true,
+      loader: (container) => {
+        container.on('beforeComponentRelease', released);
+        container.parent.on('titleChanged', () => {
+          throw error;
+        });
+        return { rootHtmlElement: root };
+      },
+    });
+    registry.bindToLayout(layout);
+    expect(() => layout.addComponent('with-title')).toThrow(error);
+    expect(released).toHaveBeenCalledOnce();
+    expect(root.isConnected).toBe(false);
+    registry.destroy();
+  });
+
+  it('does not capture the previous workspace on layout replacement', () => {
+    const layout = mk('A', 'B');
+    const history = new ClosedPanelHistory({ maxEntries: 1 });
+    history.attach(layout);
+    itm(layout, 0).close();
+    ld(layout, ['p', 'New workspace']);
+    expect(history.size).toBe(1);
+    expect(history.undo()).toBe(true);
+    expect(
+      layout.rootItem!.contentItems.map(
+        (item) => (item as unknown as Itm).container.title,
+      ),
+    ).toEqual(['A', 'New workspace']);
+    history.destroy();
+  });
+
+  it('preflights factory name collisions before writing a descriptor batch', () => {
+    const registry = new LazyPanelRegistry();
+    const layout = mk();
+    registry.register({ type: 'new', loader: () => undefined });
+    registry.register({ type: 'p', loader: () => undefined });
+    expect(() => registry.bindToLayout(layout)).toThrow(/already registered/i);
+    expect(layout.getRegisteredComponentTypeNames()).toEqual(['p']);
+    registry.destroy();
+
+    const multi = new LazyPanelRegistry();
+    const first = mk();
+    multi.bindToLayout(first);
+    multi.bindToLayout(layout);
+    layout.registerComponentFactoryFunction('collision', () => undefined);
+    expect(() =>
+      multi.register({ type: 'collision', loader: () => undefined }),
+    ).toThrow(/already registered/i);
+    expect(multi.has('collision')).toBe(false);
+    expect(first.getRegisteredComponentTypeNames()).not.toContain('collision');
+    multi.destroy();
+  });
+
+  it('preserves a closure recorded during Undo and rejects nested Undo', () => {
+    const layout = mk();
+    const history = new ClosedPanelHistory();
+    let closeDuringRestore = false;
+    layout.registerComponentFactoryFunction('restored', () => {
+      if (closeDuringRestore) {
+        closeDuringRestore = false;
+        itm(layout, 0).close();
+        expect(history.undo()).toBe(false);
+      }
+    });
+    history.attach(layout);
+    ld(layout, ['p', 'B'], ['restored', 'A'], ['p', 'Keep']);
+    itm(layout, 1).close();
+    closeDuringRestore = true;
+    expect(history.undo()).toBe(true);
+    expect(history.size).toBe(1);
+    expect(history.undo()).toBe(true);
+    expect(
+      layout.rootItem!.contentItems.map(
+        (item) => (item as unknown as Itm).container.title,
+      ),
+    ).toEqual(['B', 'Keep', 'A']);
+    history.destroy();
+  });
   it('CommandRegistry routes main & popout shortcuts and editable boundaries', async () => {
     const l = mk('First', 'Second'),
       pop = mk('Pop1'),

@@ -10,6 +10,7 @@ import { AssertError, UnexpectedNullError } from '../errors/internal-error';
 import { ComponentItem } from '../items/component-item';
 import { ContentItem } from '../items/content-item';
 import { LayoutManager } from '../layout-manager';
+import { reportSecondaryCleanupError } from '../utils/error-reporting';
 import { EventEmitter } from '../utils/event-emitter';
 import {
   ComponentType,
@@ -274,8 +275,21 @@ export class ComponentContainer extends EventEmitter {
     this._boundComponent = this.layoutManager.bindComponent(this, _config);
     const defaultTitle = boundComponentDefaultTitles.get(this);
     boundComponentDefaultTitles.delete(this);
-    if (defaultTitle !== undefined && this.title === _config.title)
-      this._parent.setTitle(defaultTitle);
+    if (defaultTitle !== undefined && this.title === _config.title) {
+      try {
+        this._parent.setTitle(defaultTitle);
+      } catch (error) {
+        try {
+          this.destroy();
+        } catch (cleanupError) {
+          reportSecondaryCleanupError(
+            'default component title update',
+            cleanupError,
+          );
+        }
+        throw error;
+      }
+    }
 
     this.updateElementPositionPropertyFromBoundComponent();
   }
