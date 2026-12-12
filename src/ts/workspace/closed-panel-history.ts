@@ -81,12 +81,20 @@ export class ClosedPanelHistory {
     this._detachCurrent?.();
     this._layout = layout;
     const live = new WeakMap<ComponentItem, SerializableValue | undefined>();
+    const captureFailed = new WeakSet<ComponentItem>();
     const cleanups = new Set<() => void>();
     const watch = (item: ComponentItem) => {
       const c = item.container;
       const onRel = () => {
-        const v = c.stateRequestEvent ? c.stateRequestEvent() : c.state;
-        live.set(item, cloneState(v));
+        try {
+          const state = c.stateRequestEvent ? c.stateRequestEvent() : c.state;
+          live.set(item, cloneState(state));
+          captureFailed.delete(item);
+        } catch (error) {
+          live.delete(item);
+          captureFailed.add(item);
+          console.error('Failed to capture closed panel state', error);
+        }
       };
       const off = () => {
         c.off('beforeComponentRelease', onRel);
@@ -109,6 +117,7 @@ export class ClosedPanelHistory {
       if (this._destroyed || !(t instanceof ContentItem)) return;
       if (!ContentItem.isComponentItem(t) || layout.isPopoutSourceTransfer(t))
         return;
+      if (captureFailed.delete(t)) return;
       const cfg = t.toConfig();
       const p = t.parent;
       const stack = p && ContentItem.isStack(p) ? p : undefined;

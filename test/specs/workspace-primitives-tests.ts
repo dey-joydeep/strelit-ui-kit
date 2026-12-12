@@ -201,6 +201,27 @@ describe('Workspace primitives', () => {
     h.destroy();
   });
 
+  it('closes a panel even when its history state provider throws', () => {
+    const layout = mk('Broken', 'Remaining');
+    const history = new ClosedPanelHistory();
+    history.attach(layout);
+    const broken = itm(layout, 0);
+    const error = new Error('state provider failed');
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+    broken.container.stateRequestEvent = () => {
+      throw error;
+    };
+
+    expect(() => broken.close()).not.toThrow();
+    expect(layout.rootItem!.contentItems).toHaveLength(1);
+    expect(itm(layout, 0).container.title).toBe('Remaining');
+    expect(history.size).toBe(0);
+    expect(report).toHaveBeenCalledWith(
+      'Failed to capture closed panel state',
+      error,
+    );
+    history.destroy();
+  });
   it('CommandRegistry routes main & popout shortcuts and editable boundaries', async () => {
     const l = mk('First', 'Second'),
       pop = mk('Pop1'),
