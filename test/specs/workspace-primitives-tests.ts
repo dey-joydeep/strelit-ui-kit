@@ -383,6 +383,53 @@ describe('Workspace primitives', () => {
       history.destroy();
     },
   );
+  it('reports throwing command predicates and evaluates matching predicates once', () => {
+    const target = dv();
+    const onError = vi.fn();
+    const registry = new CommandRegistry({ onError, isMac: false });
+    const error = new Error('predicate failed');
+    const rejected = vi.fn();
+    const when = vi.fn(() => true);
+    const execute = vi.fn();
+    registry.register({
+      id: 'broken',
+      shortcut: 'X',
+      when: () => {
+        throw error;
+      },
+      execute: rejected,
+    });
+    registry.register({
+      id: 'no-result',
+      shortcut: 'X',
+      when: vi.fn<() => boolean>(),
+      execute: rejected,
+    });
+    registry.register({ id: 'fallback', shortcut: 'X', when, execute });
+    registry.bindShortcuts(target);
+
+    expect(registry.execute('broken')).toBe(false);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(error, 'broken');
+    key(target, 'x');
+    expect(onError).toHaveBeenCalledTimes(2);
+    expect(onError).toHaveBeenLastCalledWith(error, 'broken');
+    expect(rejected).not.toHaveBeenCalled();
+    expect(when).toHaveBeenCalledOnce();
+    expect(execute).toHaveBeenCalledOnce();
+    registry.destroy();
+  });
+
+  it('ignores keyboard events without a key', () => {
+    const target = dv();
+    const registry = new CommandRegistry();
+    const execute = vi.fn();
+    registry.register({ id: 'keyed', shortcut: 'X', execute });
+    registry.bindShortcuts(target);
+
+    target.dispatchEvent(new Event('keydown', { cancelable: true }));
+    expect(execute).not.toHaveBeenCalled();
+    registry.destroy();
+  });
   it('CommandRegistry routes main & popout shortcuts and editable boundaries', async () => {
     const l = mk('First', 'Second'),
       pop = mk('Pop1'),

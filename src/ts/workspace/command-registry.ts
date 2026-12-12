@@ -45,7 +45,7 @@ export interface CommandShortcutEvent {
 export interface CommandRegistryOptions {
   /** Optional callback invoked when a shortcut triggers a command. */
   readonly onShortcut?: (info: CommandShortcutEvent) => void;
-  /** Optional callback invoked when a command throws or rejects. */
+  /** Optional callback invoked when a command predicate or handler throws, or a handler rejects. */
   readonly onError?: (error: unknown, commandId: string) => void;
   /** Overrides macOS detection for `Mod` shortcut resolution. */
   readonly isMac?: boolean;
@@ -96,7 +96,25 @@ export class CommandRegistry {
   ): boolean | Promise<boolean> {
     if (this._destroyed) return false;
     const cmd = this._commands.get(id);
-    if (!cmd || (cmd.when && !cmd.when(ctx))) return false;
+    if (!cmd || !this.isEnabled(cmd, ctx)) return false;
+    return this.executeEnabled(cmd, ctx);
+  }
+
+  private isEnabled(cmd: WorkspaceCommand, ctx: Ctx): boolean {
+    try {
+      return !cmd.when || cmd.when(ctx);
+    } catch (error) {
+      this._options.onError?.(error, cmd.id);
+      return false;
+    }
+  }
+
+  private executeEnabled(
+    cmd: WorkspaceCommand,
+    ctx: Ctx,
+  ): boolean | Promise<boolean> {
+    if (this._destroyed || this._commands.get(cmd.id) !== cmd) return false;
+    const id = cmd.id;
     try {
       const res = cmd.execute(ctx);
       if (!isThenable(res)) return res !== false;
@@ -129,14 +147,13 @@ export class CommandRegistry {
         if (this._destroyed || e.defaultPrevented || this.isEditable(e)) return;
         const l = getL();
         if (l?.isDestroyed) return;
+        const ctx = { layout: l, event: e };
         const m = this.list().find(
           (c) =>
-            c.shortcut &&
-            this.matches(e, c.shortcut) &&
-            (!c.when || c.when({ layout: l, event: e })),
+            c.shortcut && this.matches(e, c.shortcut) && this.isEnabled(c, ctx),
         );
         if (!m) return;
-        const res = this.execute(m.id, { layout: l, event: e });
+        const res = this.executeEnabled(m, ctx);
         const asyncRes = isThenable(res);
         if (asyncRes || res) {
           e.preventDefault();
@@ -234,7 +251,8 @@ export class CommandRegistry {
     const p = shortcut.split('+').map((s) => s.trim().toLowerCase());
     const raw = p.pop();
     const k = raw === 'esc' ? 'escape' : raw === 'space' ? ' ' : raw;
-    if (!k || e.key.toLowerCase() !== k) return false;
+    if (!k || typeof e.key !== 'string' || e.key.toLowerCase() !== k)
+      return false;
     const m = new Set(p);
     const has = (...ks: string[]) => ks.some((k) => m.has(k));
     const ctrl = has('ctrl', 'control') || (!this._isMac && m.has('mod'));
