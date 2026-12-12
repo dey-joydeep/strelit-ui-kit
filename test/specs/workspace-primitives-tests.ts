@@ -147,6 +147,28 @@ describe('Workspace primitives', () => {
     expect(q('.lm_lazy_loading', c2)).toBeNull();
   });
 
+  it('removes settled lazy errors on binding release and registry destruction', async () => {
+    const layout = mk();
+    const registry = new LazyPanelRegistry();
+    registry.register({
+      type: 'broken',
+      loader: () => Promise.reject(new Error('loader failed')),
+    });
+    registry.bindToLayout(layout);
+    ld(layout, ['broken']);
+    const container = itm(layout, 0).container;
+    const alert = () => container.element.querySelector('.lm_lazy_error');
+
+    await registry.load('broken', container);
+    expect(alert()?.getAttribute('role')).toBe('alert');
+    container.replaceComponent(cp('p'));
+    expect(alert()).toBeNull();
+
+    await registry.load('missing', container);
+    expect(alert()).not.toBeNull();
+    registry.destroy();
+    expect(alert()).toBeNull();
+  });
   it('ClosedPanelHistory captures live state, preserves null, retains on error, and restores', () => {
     expect(() => new ClosedPanelHistory({ maxEntries: 0 })).toThrow(RangeError);
     const h = new ClosedPanelHistory({ maxEntries: 2 });

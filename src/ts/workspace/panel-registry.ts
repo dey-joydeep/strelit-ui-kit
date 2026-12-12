@@ -71,7 +71,7 @@ export class LazyPanelRegistry {
   private readonly _boundLayouts = new Map<StrelitLayout, () => void>();
   private readonly _types = new WeakMap<StrelitLayout, Map<string, boolean>>();
   private readonly _vHosts = new WeakMap<ComponentContainer, HTMLElement>();
-  private readonly _errors = new WeakMap<ComponentContainer, HTMLElement>();
+  private readonly _errors = new Map<ComponentContainer, () => void>();
   private readonly _virtualCleanups = new Set<() => void>();
   private _destroyed = false;
 
@@ -206,6 +206,7 @@ export class LazyPanelRegistry {
     for (const e of Array.from(this._pending.values())) e.cancel();
     for (const fn of [...this._virtualCleanups, ...this._boundLayouts.values()])
       fn();
+    for (const cleanup of this._errors.values()) cleanup();
     this._pending.clear();
     this._descriptors.clear();
   }
@@ -254,8 +255,7 @@ export class LazyPanelRegistry {
   }
 
   private clearErr(c: ComponentContainer): void {
-    this._errors.get(c)?.remove();
-    this._errors.delete(c);
+    this._errors.get(c)?.();
   }
 
   private onErr(e: unknown, t: string, c: ComponentContainer, h?: HTMLElement) {
@@ -265,7 +265,16 @@ export class LazyPanelRegistry {
       this._options.errorMessage?.(e, t) ?? `Failed to load "${t}": ${msg}`;
     const el = this.mountDiv(h ?? c.element, 'lm_lazy_error', text);
     el.setAttribute('role', 'alert');
-    this._errors.set(c, el);
+    const cleanup = () => {
+      if (this._errors.get(c) !== cleanup) return;
+      this._errors.delete(c);
+      c.off('beforeComponentRelease', cleanup);
+      c.off('destroy', cleanup);
+      el.remove();
+    };
+    this._errors.set(c, cleanup);
+    c.on('beforeComponentRelease', cleanup);
+    c.on('destroy', cleanup);
     this._options.onError?.(e, t, c);
   }
 }
