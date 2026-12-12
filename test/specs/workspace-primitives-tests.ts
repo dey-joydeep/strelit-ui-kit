@@ -149,7 +149,13 @@ describe('Workspace primitives', () => {
 
   it('removes settled lazy errors on binding release and registry destruction', async () => {
     const layout = mk();
-    const registry = new LazyPanelRegistry();
+    let duringFormat: (() => void) | undefined;
+    const registry = new LazyPanelRegistry({
+      errorMessage: () => {
+        duringFormat?.();
+        return 'load failed';
+      },
+    });
     registry.register({
       type: 'broken',
       loader: () => Promise.reject(new Error('loader failed')),
@@ -164,10 +170,21 @@ describe('Workspace primitives', () => {
     container.replaceComponent(cp('p'));
     expect(alert()).toBeNull();
 
+    duringFormat = () => container.replaceComponent(cp('p'));
     await registry.load('missing', container);
-    expect(alert()).not.toBeNull();
-    registry.destroy();
     expect(alert()).toBeNull();
+    duringFormat = undefined;
+
+    itm(layout, 0).close();
+    await registry.load('missing', container);
+    expect(alert()).toBeNull();
+
+    ld(layout, ['p']);
+    const remaining = itm(layout, 0).container;
+    await registry.load('missing', remaining);
+    expect(remaining.element.querySelector('.lm_lazy_error')).not.toBeNull();
+    registry.destroy();
+    expect(remaining.element.querySelector('.lm_lazy_error')).toBeNull();
   });
   it('ClosedPanelHistory captures live state, preserves null, retains on error, and restores', () => {
     expect(() => new ClosedPanelHistory({ maxEntries: 0 })).toThrow(RangeError);

@@ -118,7 +118,8 @@ export class LazyPanelRegistry {
     virtual?: boolean,
   ): Promise<ComponentContainerComponent | undefined> {
     const lm = container.layoutManager;
-    if (this._destroyed || lm.isDestroyed) return Promise.resolve(undefined);
+    if (this._destroyed || lm.isDestroyed || container._isDestroyingOrDestroyed)
+      return Promise.resolve(undefined);
     const existing = this._pending.get(container);
     if (existing?.type === type) return existing.promise;
     existing?.cancel();
@@ -260,10 +261,7 @@ export class LazyPanelRegistry {
 
   private onErr(e: unknown, t: string, c: ComponentContainer, h?: HTMLElement) {
     this.clearErr(c);
-    const msg = e instanceof Error ? e.message : String(e);
-    const text =
-      this._options.errorMessage?.(e, t) ?? `Failed to load "${t}": ${msg}`;
-    const el = this.mountDiv(h ?? c.element, 'lm_lazy_error', text);
+    const el = this.mountDiv(h ?? c.element, 'lm_lazy_error', '');
     el.setAttribute('role', 'alert');
     const cleanup = () => {
       if (this._errors.get(c) !== cleanup) return;
@@ -275,6 +273,14 @@ export class LazyPanelRegistry {
     this._errors.set(c, cleanup);
     c.on('beforeComponentRelease', cleanup);
     c.on('destroy', cleanup);
-    this._options.onError?.(e, t, c);
+    try {
+      const msg = e instanceof Error ? e.message : String(e);
+      el.textContent =
+        this._options.errorMessage?.(e, t) ?? `Failed to load "${t}": ${msg}`;
+    } catch (error) {
+      cleanup();
+      throw error;
+    }
+    if (this._errors.get(c) === cleanup) this._options.onError?.(e, t, c);
   }
 }

@@ -161,6 +161,8 @@ export class ComponentContainer extends EventEmitter {
     get height(): number;
     hide(): void;
     get initialState(): SerializableValue | undefined;
+    // @internal (undocumented)
+    get _isDestroyingOrDestroyed(): boolean;
     get isHidden(): boolean;
     get layoutManager(): LayoutManager;
     // @internal (undocumented)

@@ -281,6 +281,10 @@ export class ComponentContainer extends EventEmitter {
   }
 
   /** @internal */
+  get _isDestroyingOrDestroyed(): boolean {
+    return this._destroyBeforeReleaseEmitted;
+  }
+  /** @internal */
   destroy(): void {
     if (this._destroyed) {
       return;
