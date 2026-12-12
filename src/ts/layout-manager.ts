@@ -371,6 +371,7 @@ export abstract class LayoutManager extends EventEmitter {
     BrowserPopout,
     ContentItem
   >();
+  private readonly _popoutTransfers = new Set<ContentItem>();
   private _replacingPopouts: Set<BrowserPopout> | undefined;
   /** @internal */
   private _dropTargetIndicator: DropTargetIndicator | null = null;
@@ -1574,6 +1575,13 @@ export abstract class LayoutManager extends EventEmitter {
   }
 
   /** @internal */
+  isPopoutSourceTransfer(item: ContentItem): boolean {
+    for (let c: ContentItem | null = item; c; c = c.parent)
+      if (this._popoutTransfers.has(c)) return true;
+    return false;
+  }
+
+  /** @internal */
   createPopoutFromContentItem(
     item: ContentItem,
     window: ResolvedPopoutLayoutConfigWindow | undefined,
@@ -1610,7 +1618,12 @@ export abstract class LayoutManager extends EventEmitter {
         indexInParent,
         () => {
           if (child.parent === parent) {
-            child.remove();
+            this._popoutTransfers.add(child);
+            try {
+              child.remove();
+            } finally {
+              this._popoutTransfers.delete(child);
+            }
           }
         },
       );

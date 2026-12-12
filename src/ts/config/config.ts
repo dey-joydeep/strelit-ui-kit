@@ -1,4 +1,5 @@
 import { ConfigurationError } from '../errors/external-error';
+import { componentConfigsWithOmittedTitle } from './component-title-defaults';
 import { AssertError, UnreachableCaseError } from '../errors/internal-error';
 import { I18nStringId, i18nStrings } from '../utils/i18n-strings';
 import {
@@ -888,6 +889,8 @@ function resolveComponentItemConfigWithDefault(
         },
       ),
     };
+    if (itemConfig.title === undefined)
+      componentConfigsWithOmittedTitle.add(result);
     return result;
   }
 }

@@ -22,6 +22,7 @@ import {
 import { LayoutManager } from '../layout-manager';
 import { DomConstants } from '../utils/dom-constants';
 import { DragListener } from '../utils/drag-listener';
+import { reportSecondaryCleanupError } from '../utils/error-reporting';
 import {
   ClickBubblingEvent,
   TouchStartBubblingEvent,
@@ -458,6 +459,25 @@ export class Stack extends ComponentParentableItem {
       resolvedItemConfig,
       this,
     );
+    try {
+      if (this._isDestroyed) {
+        throw new Error(
+          'The destination stack was destroyed during component creation',
+        );
+      }
+      // The component factory can synchronously change the stack's children.
+      this.validateInsertionIndex(index);
+    } catch (error) {
+      try {
+        contentItem.destroy();
+      } catch (cleanupError) {
+        reportSecondaryCleanupError(
+          'uncommitted stack insertion',
+          cleanupError,
+        );
+      }
+      throw error;
+    }
     return this.addChild(contentItem, index);
   }
 
