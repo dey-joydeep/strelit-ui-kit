@@ -1,9 +1,11 @@
+import { componentFactoryTitleDefaults } from '../config/component-title-defaults';
 import {
   ComponentContainer,
   type ComponentContainerComponent,
 } from '../container/component-container';
 import {
   type StrelitLayout,
+  type StrelitLayoutComponentFactoryFunction,
   type StrelitLayoutVirtualComponent,
 } from '../strelit-layout';
 import { type SerializableValue } from '../utils/types';
@@ -51,6 +53,12 @@ export interface LazyPanelRegistryOptions {
 
 type LoadRes = Promise<ComponentContainerComponent | undefined>;
 type PendingLoad = { type: string; promise: LoadRes; cancel: () => void };
+const isDomEl = (el: unknown): el is HTMLElement =>
+  el !== null &&
+  typeof el === 'object' &&
+  (el as Node).nodeType === 1 &&
+  typeof (el as Element).tagName === 'string';
+
 const isThenable = (v: unknown): v is PromiseLike<unknown> =>
   v !== null &&
   (typeof v === 'object' || typeof v === 'function') &&
@@ -131,14 +139,17 @@ export class LazyPanelRegistry {
       container.off('beforeComponentRelease', onInvalidate);
       container.off('destroy', onInvalidate);
     };
-    const onInvalidate = () => {
+    const cancel = () => {
       if (cancelled) return;
       cancelled = true;
       el.remove();
       detach();
       this._pending.delete(container);
-      this._vHosts.delete(container);
       this.clearErr(container);
+    };
+    const onInvalidate = () => {
+      cancel();
+      this._vHosts.delete(container);
     };
     container.on('beforeComponentRelease', onInvalidate);
     container.on('destroy', onInvalidate);
@@ -153,7 +164,7 @@ export class LazyPanelRegistry {
           : res;
         if (stale()) return undefined;
         const inner = (comp as StrelitLayoutVirtualComponent)?.rootHtmlElement;
-        if (vHost && inner instanceof HTMLElement && inner !== vHost)
+        if (vHost && isDomEl(inner) && inner !== vHost)
           vHost.appendChild(inner);
         return comp ?? undefined;
       } catch (err: unknown) {
@@ -168,7 +179,7 @@ export class LazyPanelRegistry {
       }
     })();
     if (!settled && !stale())
-      this._pending.set(container, { type, promise, cancel: onInvalidate });
+      this._pending.set(container, { type, promise, cancel });
     return promise;
   }
 
@@ -214,25 +225,26 @@ export class LazyPanelRegistry {
     this._types.set(layout, map);
     const virtual = this._descriptors.get(type)?.virtual ?? false;
     if (this.assertVirtual(layout, type, virtual)) return;
-    layout.registerComponentFactoryFunction(
-      type,
-      (c, s, v) => {
-        const el = v ? c.element.ownerDocument.createElement('div') : undefined;
-        if (el) {
-          this._vHosts.set(c, el);
-          const onRelease = () => {
-            c.off('beforeComponentRelease', onRelease);
-            this._virtualCleanups.delete(onRelease);
-            this._vHosts.delete(c);
-          };
-          c.on('beforeComponentRelease', onRelease);
-          this._virtualCleanups.add(onRelease);
-        } else this._vHosts.delete(c);
-        void this.load(type, c, s, v);
-        return el ? { rootHtmlElement: el } : undefined;
-      },
-      virtual,
+    const factory: StrelitLayoutComponentFactoryFunction = (c, s, v) => {
+      const el = v ? c.element.ownerDocument.createElement('div') : undefined;
+      if (el) {
+        this._vHosts.set(c, el);
+        const onRelease = () => {
+          c.off('beforeComponentRelease', onRelease);
+          this._virtualCleanups.delete(onRelease);
+          this._vHosts.delete(c);
+        };
+        c.on('beforeComponentRelease', onRelease);
+        this._virtualCleanups.add(onRelease);
+      } else this._vHosts.delete(c);
+      void this.load(type, c, s, v);
+      return el ? { rootHtmlElement: el } : undefined;
+    };
+    componentFactoryTitleDefaults.set(
+      factory,
+      () => this._descriptors.get(type)?.title,
     );
+    layout.registerComponentFactoryFunction(type, factory, virtual);
     map.set(type, virtual);
   }
 

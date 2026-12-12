@@ -51,7 +51,12 @@ export class ClosedPanelHistory {
   /** Returns whether there is at least one closed panel that can be restored. */
   get canUndo(): boolean {
     if (this._layout?.isDestroyed) this._detachCurrent?.();
-    return !this._destroyed && this._entries.length > 0;
+    return (
+      !this._destroyed &&
+      !!this._layout &&
+      !this._layout.isDestroyed &&
+      this._entries.length > 0
+    );
   }
 
   /** Returns the current number of recorded closed-panel snapshots. */
@@ -102,7 +107,8 @@ export class ClosedPanelHistory {
       const t = ev.target;
       if (layout.isDestroyed) return detach();
       if (this._destroyed || !(t instanceof ContentItem)) return;
-      if (!ContentItem.isComponentItem(t)) return;
+      if (!ContentItem.isComponentItem(t) || layout.isPopoutSourceTransfer(t))
+        return;
       const cfg = t.toConfig();
       const p = t.parent;
       const stack = p && ContentItem.isStack(p) ? p : undefined;

@@ -1,3 +1,4 @@
+import { boundComponentDefaultTitles } from '../config/component-title-defaults';
 import {
   type ComponentItemConfig,
   isComponentItemConfig,
@@ -30,6 +31,7 @@ import {
  * @public
  */
 export type ComponentContainerComponent = object;
+
 /**
  * Defines the component container bindable component contract.
  * @public
@@ -270,6 +272,10 @@ export class ComponentContainer extends EventEmitter {
     this._state = this._initialState;
 
     this._boundComponent = this.layoutManager.bindComponent(this, _config);
+    const defaultTitle = boundComponentDefaultTitles.get(this);
+    boundComponentDefaultTitles.delete(this);
+    if (defaultTitle !== undefined && this.title === _config.title)
+      this._parent.setTitle(defaultTitle);
 
     this.updateElementPositionPropertyFromBoundComponent();
   }
@@ -578,8 +584,14 @@ export class ComponentContainer extends EventEmitter {
       this._boundComponent = nextBoundComponent;
       this.updateElementPositionPropertyFromBoundComponent();
       this._isClosable = config.isClosable;
+      const defaultTitle = boundComponentDefaultTitles.get(this);
+      boundComponentDefaultTitles.delete(this);
       try {
-        this._updateItemConfigEvent(config);
+        this._updateItemConfigEvent(
+          defaultTitle === undefined
+            ? config
+            : { ...config, title: defaultTitle },
+        );
       } catch (error) {
         this.rollbackFailedReplacementObserver(
           snapshot,

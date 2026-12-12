@@ -66,17 +66,33 @@ describe('Workspace primitives', () => {
     add('vp', async () => ({ rootHtmlElement: dv('lazy-v', 'V') }), true);
     add('slow', spy);
     add('flaky', () => (fail ? boom() : { ok: 1 }));
+    add('vslow', spy, true);
+    const iframe = document.body.appendChild(document.createElement('iframe'));
+    const xEl = iframe.contentDocument!.createElement('div');
+    xEl.className = 'v-next';
+    xEl.textContent = 'N';
+    expect(xEl).not.toBeInstanceOf(HTMLElement);
+    add('vnext', () => ({ rootHtmlElement: xEl }), true);
+    r.register({ type: 'titled', title: 'DefT', loader: () => ({ ok: 1 }) });
     add('rep', (_c, s) => (seen.push(s), new Promise(() => undefined)));
-    r.bindToLayout(l);
-    ld(l, ['lazy', 'L', { v: 'Ready' }], ['vp', 'VP']);
     const txt = (s: string) => document.querySelector(s)?.textContent;
+    const cAt = (i: number) => itm(l, i).container;
+    const c0 = () => cAt(0);
+    const q = (s: string, c = c0()) => c.element.querySelector(s);
+    r.bindToLayout(l);
+    ld(l, ['titled'], ['titled', 'titled'], ['vslow']);
+    await r.load('vnext', cAt(2));
+    res({ rootHtmlElement: dv('v-stale', 'S') });
+    expect([txt('.v-next'), txt('.v-stale')]).toEqual(['N', undefined]);
+    expect([cAt(0).title, cAt(1).title]).toEqual(['DefT', 'titled']);
+    cAt(1).replaceComponent(cp('titled'));
+    expect(cAt(1).title).toBe('DefT');
+    ld(l, ['lazy', 'L', { v: 'Ready' }], ['vp', 'VP']);
     await vi.waitFor(() => expect(txt('.lazy-v')).toBe('V'));
     expect(txt('.lazy-ok')).toBe('Ready');
-    const c0 = () => itm(l, 0).container;
-    const q = (s: string, c = c0()) => c.element.querySelector(s);
     const p1 = r.load('slow', c0());
     expect(p1).toBe(r.load('slow', c0()));
-    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledTimes(2);
     itm(l, 0).close();
     res({ ok: true });
     expect(await p1).toBeUndefined();
@@ -135,7 +151,7 @@ describe('Workspace primitives', () => {
     expect(() => new ClosedPanelHistory({ maxEntries: 0 })).toThrow(RangeError);
     const h = new ClosedPanelHistory({ maxEntries: 2 });
     for (const x of ['a', 'b', 'c']) h.record({ componentType: x, title: x });
-    expect([h.size, h.undo()]).toEqual([2, false]);
+    expect([h.size, h.canUndo, h.undo()]).toEqual([2, false, false]);
     h.clear();
     const l = mk(),
       states: unknown[] = [];
@@ -164,13 +180,24 @@ describe('Workspace primitives', () => {
     itm(l, 0).container.stateRequestEvent = () => null;
     itm(l, 0).close();
     expect([h.undo(), states.at(-1)]).toEqual([true, null]);
-    const l2 = mk('P2');
-    h.attach(l2);
     d1();
+    h.record({ componentType: 'x', title: 'x' });
+    expect(h.canUndo).toBe(false);
+    h.clear();
+    const l2 = mk('P1', 'P2');
+    const wo = vi.spyOn(window, 'open').mockReturnValueOnce({
+      closed: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    } as unknown as Window);
+    h.attach(l2);
+    (itm(l2, 0) as unknown as { popout(): void }).popout();
+    wo.mockRestore();
+    expect([h.size, h.canUndo]).toEqual([0, false]);
     itm(l2, 0).close();
     expect(h.undo()).toBe(true);
     [l, l2].forEach((x) => x.destroy());
-    expect(h.undo()).toBe(false);
+    expect([h.undo(), h.canUndo]).toEqual([false, false]);
     h.destroy();
   });
 

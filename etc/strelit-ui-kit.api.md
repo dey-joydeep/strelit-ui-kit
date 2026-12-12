@@ -977,6 +977,8 @@ export abstract class LayoutManager extends EventEmitter {
     get isInitialised(): boolean;
     // @internal (undocumented)
     isPopoutSourceAttached(popout: BrowserPopout): boolean;
+    // @internal (undocumented)
+    isPopoutSourceTransfer(item: ContentItem): boolean;
     readonly isSubWindow: boolean;
     layoutConfig: ResolvedLayoutConfig;
     loadComponentAsRoot(itemConfig: ComponentItemConfig): void;
