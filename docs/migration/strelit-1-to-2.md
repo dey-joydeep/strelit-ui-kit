@@ -51,6 +51,15 @@ layouts that rely on closability alone to keep a component docked, and set the
 header policy on the configuration before loading it. Layouts that already
 resolve `header.popout` to `false` continue to hide that control.
 
+## Keep viewport overlays outside the pane
+
+The base stylesheet applies `contain: layout style` to `.lm_content` in 2.0.
+This creates a stacking context for the pane and makes it the containing
+block for fixed-position descendants. If a dialog or menu needs to be fixed
+to the viewport or appear above other panes, render it outside the pane.
+For example, mount it in a top-level overlay container under `document.body`
+in the same window.
+
 ## Major-release review
 
 `ComponentItem.close()` now honors `isClosable: false`. If your application

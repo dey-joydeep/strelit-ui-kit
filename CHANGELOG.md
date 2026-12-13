@@ -10,10 +10,13 @@
   preserve that behavior. Set `reorderEnabled: false` separately to disable tab dragging.
   See the [1.x to 2.0 migration guide](docs/migration/strelit-1-to-2.md).
 
+- Pane content now uses CSS layout and style containment. Fixed-position
+  overlays rendered inside a pane are positioned relative to that pane.
+  See the [overlay migration guidance](docs/migration/strelit-1-to-2.md#keep-viewport-overlays-outside-the-pane).
+
 ### Features
 
 - Customize layout and theme styles using the `--strelit-*` CSS custom properties.
-  The base stylesheet also uses CSS containment in layout regions.
 - Set `settings.virtualizeHiddenTabs: true` to detach inactive tab DOM and
   reattach it on activation. It defaults to `false`.
 - Use `LazyPanelRegistry` for lazy component loading, `CommandRegistry` for

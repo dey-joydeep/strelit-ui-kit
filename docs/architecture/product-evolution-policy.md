@@ -96,4 +96,4 @@ The 1.0.0 release review reaffirms **Bridge**. The stable Strelit contract is re
 
 ## 2.0.0 Major-Release Review
 
-The 2.0.0 release reaffirms **Bridge**. The scoped changes to header popout visibility, browser-window close, and `ComponentItem.close()` are documented in the [1.x to 2.0 migration guide](../migration/strelit-1-to-2.md). Existing saved layouts keep the same schema for these controls. Consumers that relied on closability to hide a stack’s popout button can set `header.popout: false` on the stack. The compatibility audit remains part of high-risk verification.
+The 2.0.0 release reaffirms **Bridge**. The scoped changes to header popout visibility, browser-window close, `ComponentItem.close()`, and pane styling are documented in the [1.x to 2.0 migration guide](../migration/strelit-1-to-2.md). Existing saved layouts keep the same schema for these controls. Consumers that relied on closability to hide a stack's popout button can set `header.popout: false` on the stack. The compatibility audit remains part of high-risk verification.
