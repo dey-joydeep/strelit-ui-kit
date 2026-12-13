@@ -1,6 +1,6 @@
 # Upgrade from Strelit UI Kit 1.x to 2.0
 
-Strelit UI Kit 2.0.0 is planned. In 1.x, applications could rely on
+In Strelit UI Kit 1.x, applications could rely on
 `isClosable: false` to suppress the header popout for a non-closable component.
 In 2.0, closing, popping out, and dragging a tab have independent controls.
 
@@ -51,6 +51,15 @@ layouts that rely on closability alone to keep a component docked, and set the
 header policy on the configuration before loading it. Layouts that already
 resolve `header.popout` to `false` continue to hide that control.
 
+## Keep viewport overlays outside the pane
+
+The base stylesheet applies `contain: layout style` to `.lm_content` in 2.0.
+This creates a stacking context for the pane and makes it the containing
+block for fixed-position descendants. If a dialog or menu needs to be fixed
+to the viewport or appear above other panes, render it outside the pane.
+For example, mount it in a top-level overlay container under `document.body`
+in the same window.
+
 ## Major-release review
 
 `ComponentItem.close()` now honors `isClosable: false`. If your application
@@ -79,5 +88,5 @@ closability in the child config, and controlling tab dragging through
 cached return and retry after a failed automatic return. The existing saved
 layout schema and option defaults also support the 2.0 closure behavior.
 
-Before publishing, maintainers need to record the Bridge renewal or an
-explicitly approved phase transition and verify the final release candidate.
+See the [2.0.0 major-release review](../architecture/product-evolution-policy.md#200-major-release-review)
+for the Bridge decision.

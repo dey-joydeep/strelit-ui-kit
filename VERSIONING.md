@@ -1,8 +1,7 @@
 # Versioning Policy
 
-Strelit UI Kit uses its own product version line. **Strelit UI Kit 2.0.0**
-names the planned Strelit release. **Golden Layout v2** names the upstream
-product series from which Strelit was derived.
+Strelit UI Kit uses its own product version line. **Golden Layout v2** names
+the upstream product series from which Strelit was derived.
 
 ## First stable release
 

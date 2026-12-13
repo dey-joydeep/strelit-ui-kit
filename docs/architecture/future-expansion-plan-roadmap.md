@@ -218,8 +218,8 @@ _Can run independently or in parallel to deliver specialized panel widgets (`pac
 
 ## 5. Distribution Channels
 
-Strelit UI Kit 1.0.0 is published on npm and JSR, with release notes on
-GitHub. Strelit UI Kit 2.0.0 is planned. Use the corresponding npm version
+Published versions are available on npm and JSR, with release notes on
+GitHub. Use the corresponding npm version
 for browser styles when consuming the JSR package. Before publishing CDN
 examples for a new version, verify that the exact versioned assets are
 available and tested. Check service terms, limits, and availability at

@@ -16,9 +16,9 @@ Strelit UI Kit is a TypeScript docking and workspace layout library derived from
 
 ## Versioning
 
-This repository uses Strelit's own version line. **Strelit UI Kit 2.0.0** is
-the planned next Strelit release. **Golden Layout v2** refers to the upstream
-project.
+This repository uses Strelit's own version line. For **Strelit UI Kit 2.0.0**,
+see the [1.x to 2.0 migration guide](docs/migration/strelit-1-to-2.md).
+**Golden Layout v2** refers to the upstream project.
 
 - `1.0.0` defines the first stable Strelit release, with its supported API, configuration, styling, and packaging boundary recorded in [the 1.0 contract](https://github.com/dey-joydeep/strelit-ui-kit/blob/main/docs/architecture/stable-contract-1.0.md).
 - After `1.0.0`, semantic versioning applies normally:
@@ -32,9 +32,9 @@ See the [changelog](CHANGELOG.md) for release changes.
 ## Installation
 
 Install the published npm package with `npm install strelit-ui-kit`.
-Strelit UI Kit 1.0.0 is available on [npm](https://www.npmjs.com/package/strelit-ui-kit),
+See [npm](https://www.npmjs.com/package/strelit-ui-kit),
 [JSR](https://jsr.io/@strelit/core), and
-[GitHub Releases](https://github.com/dey-joydeep/strelit-ui-kit/releases/tag/v1.0.0).
+[GitHub Releases](https://github.com/dey-joydeep/strelit-ui-kit/releases) for published versions.
 
 ## Development
 

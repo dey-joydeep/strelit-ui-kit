@@ -21,12 +21,10 @@ export class GeometryBatchScheduler {
     this._pendingTasks.set(key, task);
 
     if (typeof globalThis.requestAnimationFrame === 'function') {
-      if (this._frameId === undefined) {
-        this._frameId = globalThis.requestAnimationFrame(() => {
-          this._frameId = undefined;
-          this.flush();
-        });
-      }
+      this._frameId ??= globalThis.requestAnimationFrame(() => {
+        this._frameId = undefined;
+        this.flush();
+      });
       return this._frameId;
     }
 
@@ -58,6 +56,10 @@ export class GeometryBatchScheduler {
       }
     }
 
+    this.runPendingTasks();
+  }
+
+  private runPendingTasks(): void {
     if (this._pendingTasks.size === 0) {
       return;
     }
