@@ -1,4 +1,9 @@
 import {
+  boundComponentDefaultTitles,
+  componentConfigsWithOmittedTitle,
+  componentFactoryTitleDefaults,
+} from './config/component-title-defaults';
+import {
   resolveComponentTypeName,
   type ResolvedComponentItemConfig,
 } from './config/resolved-config';
@@ -376,6 +381,16 @@ export class StrelitLayout extends VirtualLayout {
     );
     if (instantiator.virtual) {
       this.mountVirtualComponent(container, component, itemConfig);
+    }
+    if (
+      instantiator.factoryFunction &&
+      componentConfigsWithOmittedTitle.has(itemConfig)
+    ) {
+      const title = componentFactoryTitleDefaults.get(
+        instantiator.factoryFunction,
+      )?.();
+      if (title !== undefined)
+        boundComponentDefaultTitles.set(container, title);
     }
     this._registeredComponentMap.set(container, component);
     return { virtual: instantiator.virtual, component };

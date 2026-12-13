@@ -34,3 +34,6 @@ export {
   type VirtualLayoutBindComponentEventHandler,
   type VirtualLayoutUnbindComponentEventHandler,
 } from './ts/virtual-layout';
+export * from './ts/workspace/closed-panel-history';
+export * from './ts/workspace/command-registry';
+export * from './ts/workspace/panel-registry';

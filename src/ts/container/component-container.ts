@@ -1,3 +1,4 @@
+import { boundComponentDefaultTitles } from '../config/component-title-defaults';
 import {
   type ComponentItemConfig,
   isComponentItemConfig,
@@ -9,6 +10,7 @@ import { AssertError, UnexpectedNullError } from '../errors/internal-error';
 import { ComponentItem } from '../items/component-item';
 import { ContentItem } from '../items/content-item';
 import { LayoutManager } from '../layout-manager';
+import { reportSecondaryCleanupError } from '../utils/error-reporting';
 import { EventEmitter } from '../utils/event-emitter';
 import {
   ComponentType,
@@ -30,6 +32,7 @@ import {
  * @public
  */
 export type ComponentContainerComponent = object;
+
 /**
  * Defines the component container bindable component contract.
  * @public
@@ -270,10 +273,31 @@ export class ComponentContainer extends EventEmitter {
     this._state = this._initialState;
 
     this._boundComponent = this.layoutManager.bindComponent(this, _config);
+    const defaultTitle = boundComponentDefaultTitles.get(this);
+    boundComponentDefaultTitles.delete(this);
+    if (defaultTitle !== undefined && this.title === _config.title) {
+      try {
+        this._parent.setTitle(defaultTitle);
+      } catch (error) {
+        try {
+          this.destroy();
+        } catch (cleanupError) {
+          reportSecondaryCleanupError(
+            'default component title update',
+            cleanupError,
+          );
+        }
+        throw error;
+      }
+    }
 
     this.updateElementPositionPropertyFromBoundComponent();
   }
 
+  /** @internal */
+  get _isDestroyingOrDestroyed(): boolean {
+    return this._destroyBeforeReleaseEmitted;
+  }
   /** @internal */
   destroy(): void {
     if (this._destroyed) {
@@ -578,8 +602,14 @@ export class ComponentContainer extends EventEmitter {
       this._boundComponent = nextBoundComponent;
       this.updateElementPositionPropertyFromBoundComponent();
       this._isClosable = config.isClosable;
+      const defaultTitle = boundComponentDefaultTitles.get(this);
+      boundComponentDefaultTitles.delete(this);
       try {
-        this._updateItemConfigEvent(config);
+        this._updateItemConfigEvent(
+          defaultTitle === undefined
+            ? config
+            : { ...config, title: defaultTitle },
+        );
       } catch (error) {
         this.rollbackFailedReplacementObserver(
           snapshot,
