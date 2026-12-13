@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 (planned)
+## 2.0.0
 
 ### Breaking changes
 
@@ -10,6 +10,21 @@
   preserve that behavior. Set `reorderEnabled: false` separately to disable tab dragging.
   See the [1.x to 2.0 migration guide](docs/migration/strelit-1-to-2.md).
 
+### Features
+
+- Customize layout and theme styles using the `--strelit-*` CSS custom properties.
+  The base stylesheet also uses CSS containment in layout regions.
+- Set `settings.virtualizeHiddenTabs: true` to detach inactive tab DOM and
+  reattach it on activation. It defaults to `false`.
+- Use `LazyPanelRegistry` for lazy component loading, `CommandRegistry` for
+  workspace commands and keyboard shortcuts, and `ClosedPanelHistory` to
+  reopen recently closed panels.
+
+### Performance
+
+- Batch layout geometry updates from resize observation and splitter drags
+  using animation frames.
+
 ### Fixes
 
 - Return non-closable tabs to the live parent when the browser popout closes,
@@ -17,7 +32,6 @@
   dismisses closable tabs.
 - Honor component closability in `ComponentItem.close()`. Use
   `ContentItem.remove()` for explicit removal.
-
 - Preserve hash-based routes when opening popout windows and recognize lookup
   keys in hash-route queries when bootstrapping a child window.
 - Recalculate tab sizes after title changes and prevent overlap in narrow headers.

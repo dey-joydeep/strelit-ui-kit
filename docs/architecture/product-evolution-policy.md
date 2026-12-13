@@ -93,3 +93,7 @@ During the active Bridge phase:
 ## 1.0.0 Major-Release Review
 
 The 1.0.0 release review reaffirms **Bridge**. The stable Strelit contract is recorded in [the 1.0 support document](./stable-contract-1.0.md). Golden Layout compatibility remains a migration-tool and audit responsibility; no runtime parity promise or phase transition is implied by the stable version number. Saved Strelit configuration, public API, packaging, and documented consumer behavior remain protected under the Bridge obligations above. The compatibility audit stays in high-risk verification.
+
+## 2.0.0 Major-Release Review
+
+The 2.0.0 release reaffirms **Bridge**. The scoped changes to header popout visibility, browser-window close, and `ComponentItem.close()` are documented in the [1.x to 2.0 migration guide](../migration/strelit-1-to-2.md). Existing saved layouts keep the same schema for these controls. Consumers that relied on closability to hide a stack’s popout button can set `header.popout: false` on the stack. The compatibility audit remains part of high-risk verification.

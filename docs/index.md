@@ -26,17 +26,18 @@ Strelit UI Kit is a TypeScript docking and workspace layout library derived from
 ## Library (using npm)
 
 Use `npm install strelit-ui-kit` to install the published package, or build
-from source using the steps below. Version 1.0.0 is available on
+from source using the steps below. See
 [npm](https://www.npmjs.com/package/strelit-ui-kit),
 [JSR](https://jsr.io/@strelit/core), and
-[GitHub Releases](https://github.com/dey-joydeep/strelit-ui-kit/releases/tag/v1.0.0).
+[GitHub Releases](https://github.com/dey-joydeep/strelit-ui-kit/releases) for published versions.
 The JSR package `@strelit/core` contains the TypeScript API. If your browser
 application uses it, load the base stylesheet and a theme from the same
 version of the `strelit-ui-kit` npm package. See the
 [browser stylesheet imports](../README.md#jsr-core-and-browser-styles).
 
-Strelit UI Kit 2.0.0 is planned. See the [changelog](../CHANGELOG.md)
-and the [historical 1.0 contract](./architecture/stable-contract-1.0.md).
+See the [1.x to 2.0 migration guide](./migration/strelit-1-to-2.md),
+[changelog](../CHANGELOG.md), and the
+[historical 1.0 contract](./architecture/stable-contract-1.0.md).
 
 ## Source
 
