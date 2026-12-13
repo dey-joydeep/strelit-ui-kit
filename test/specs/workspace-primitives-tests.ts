@@ -484,7 +484,7 @@ describe('Workspace primitives', () => {
     const cw = { ctrlKey: true };
     key(popWin, 'w', cw);
     expect(pop.rootItem).toBeUndefined();
-    expect(l.rootItem!.contentItems.length).toBe(2);
+    expect(l.rootItem!.contentItems).toHaveLength(2);
     key(document.body.appendChild(dv('', '', 'input')), 'w', cw);
     const sh = document.body.appendChild(dv()).attachShadow({ mode: 'open' });
     key(sh.appendChild(dv('', '', 'input')), 'w', { ...cw, composed: true });

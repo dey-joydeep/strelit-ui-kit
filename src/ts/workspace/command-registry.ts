@@ -120,10 +120,14 @@ export class CommandRegistry {
       if (!isThenable(res)) return res !== false;
       return Promise.resolve(res).then(
         (r) => r !== false,
-        (e: unknown) => (this._options.onError?.(e, id), false),
+        (e: unknown) => {
+          this._options.onError?.(e, id);
+          return false;
+        },
       );
     } catch (e: unknown) {
-      return (this._options.onError?.(e, id), false);
+      this._options.onError?.(e, id);
+      return false;
     }
   }
 
@@ -136,10 +140,10 @@ export class CommandRegistry {
     for (const [fn, l] of Array.from(this._cleanups)) if (l?.isDestroyed) fn();
     if (layout?.isDestroyed) return () => {};
     const cleanups: Array<() => void> = [];
-    const unbind = (): void => (
-      cleanups.splice(0).forEach((fn) => fn()),
-      void this._cleanups.delete(unbind)
-    );
+    const unbind = (): void => {
+      cleanups.splice(0).forEach((fn) => fn());
+      this._cleanups.delete(unbind);
+    };
     const attach = (t: EventTarget, getL: () => StrelitLayout | undefined) => {
       const onKey = (raw: Event) => {
         const e = raw as KeyboardEvent;
@@ -189,7 +193,8 @@ export class CommandRegistry {
         () => layout.off('destroy', unbind),
       );
     }
-    return (this._cleanups.set(unbind, layout), unbind);
+    this._cleanups.set(unbind, layout);
+    return unbind;
   }
 
   /** Registers default workspace layout commands (close, next/prev tab, popout, optional undo). */
@@ -213,18 +218,28 @@ export class CommandRegistry {
         return false;
       const arr = s.contentItems;
       const n = arr[(arr.indexOf(i) + d + arr.length) % arr.length];
-      return n && ContentItem.isComponentItem(n) ? (n.focus(), true) : false;
+      if (!n || !ContentItem.isComponentItem(n)) return false;
+      n.focus();
+      return true;
     };
     const ok = (c?: Ctx) => !res(c).isDestroyed;
     const has = (c?: Ctx) => act(c) !== undefined;
     type Ex = WorkspaceCommand['execute'];
-    const reg = (id: string, shortcut: string, execute: Ex, when = ok) => (
-      this._commands.has(id) || this.register({ id, shortcut, execute, when }),
-      id
-    );
-    const cls = (c?: Ctx) =>
-      act(c)?.isClosable ? (act(c)!.close(), true) : false;
-    const pop = (c?: Ctx) => (act(c) ? (act(c)!.popout(), true) : false);
+    const reg = (id: string, shortcut: string, execute: Ex, when = ok) => {
+      if (!this._commands.has(id))
+        this.register({ id, shortcut, execute, when });
+      return id;
+    };
+    const cls = (c?: Ctx) => {
+      if (!act(c)?.isClosable) return false;
+      act(c)!.close();
+      return true;
+    };
+    const pop = (c?: Ctx) => {
+      if (!act(c)) return false;
+      act(c)!.popout();
+      return true;
+    };
     const ids = [
       reg('workspace.closeActiveTab', 'Mod+W', cls, has),
       reg('workspace.focusNextTab', 'Alt+ArrowRight', (c) => step(c, 1)),
@@ -249,8 +264,9 @@ export class CommandRegistry {
 
   private matches(e: KeyboardEvent, shortcut: string): boolean {
     const p = shortcut.split('+').map((s) => s.trim().toLowerCase());
-    const raw = p.pop();
-    const k = raw === 'esc' ? 'escape' : raw === 'space' ? ' ' : raw;
+    let k = p.pop();
+    if (k === 'esc') k = 'escape';
+    else if (k === 'space') k = ' ';
     if (!k || typeof e.key !== 'string' || e.key.toLowerCase() !== k)
       return false;
     const m = new Set(p);

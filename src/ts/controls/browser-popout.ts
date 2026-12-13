@@ -533,34 +533,7 @@ export class BrowserPopout extends EventEmitter {
       return undefined;
     }
 
-    let config = createResolvedLayoutConfigCopy(this._config);
-    if (!fromWindowClose && !this._closedWithFailedPopIn) {
-      const child = this.tryGetStrelitInstance();
-      if (child !== undefined) {
-        config = createResolvedLayoutConfigCopy(child.saveLayout());
-      }
-    }
-    if (fromWindowClose) {
-      config = {
-        ...config,
-        root: getWindowCloseReturnRoot(
-          config.root,
-          config.settings.closePopoutsOnUnload ? config.openPopouts : [],
-          this._closeSnapshotFailed ||
-            this._layoutManager.layoutConfig.settings.popInOnClose,
-        ),
-        openPopouts: [],
-      };
-    }
-    const copiedRoot = this.withReturnSize(config.root);
-    this._config = createResolvedPopoutLayoutConfigCopy({
-      ...config,
-      root: copiedRoot,
-      window: this._config.window,
-      parentId: this._config.parentId,
-      indexInParent: this._config.indexInParent,
-      resolved: true,
-    });
+    const copiedRoot = this.preparePopInConfig(fromWindowClose);
     if (copiedRoot === undefined || this.hasReturnedToParent) {
       return undefined;
     }
@@ -614,17 +587,8 @@ export class BrowserPopout extends EventEmitter {
       );
     }
 
-    if (
-      originalParentFound &&
-      (parentItem instanceof RowOrColumn || parentItem.isStack) &&
-      this._config.indexInParent !== undefined &&
-      this._config.indexInParent !== null
-    ) {
-      index = this._layoutManager.getCurrentReturnIndex(
-        parentItem,
-        this._config.indexInParent,
-        this,
-      );
+    if (originalParentFound) {
+      index = this.getPopInReturnIndex(parentItem, index);
     }
 
     return this.insertDirectPopInItem(
@@ -633,6 +597,58 @@ export class BrowserPopout extends EventEmitter {
       index,
       originalParentFound ? this._returnSize : undefined,
     );
+  }
+
+  private preparePopInConfig(
+    fromWindowClose: boolean,
+  ): ResolvedRootItemConfig | undefined {
+    let config = createResolvedLayoutConfigCopy(this._config);
+    if (!fromWindowClose && !this._closedWithFailedPopIn) {
+      const child = this.tryGetStrelitInstance();
+      if (child !== undefined) {
+        config = createResolvedLayoutConfigCopy(child.saveLayout());
+      }
+    }
+    if (fromWindowClose) {
+      config = {
+        ...config,
+        root: getWindowCloseReturnRoot(
+          config.root,
+          config.settings.closePopoutsOnUnload ? config.openPopouts : [],
+          this._closeSnapshotFailed ||
+            this._layoutManager.layoutConfig.settings.popInOnClose,
+        ),
+        openPopouts: [],
+      };
+    }
+    const copiedRoot = this.withReturnSize(config.root);
+    this._config = createResolvedPopoutLayoutConfigCopy({
+      ...config,
+      root: copiedRoot,
+      window: this._config.window,
+      parentId: this._config.parentId,
+      indexInParent: this._config.indexInParent,
+      resolved: true,
+    });
+    return copiedRoot;
+  }
+
+  private getPopInReturnIndex(
+    parentItem: ContentItem,
+    index: number | undefined,
+  ): number | undefined {
+    if (
+      (parentItem instanceof RowOrColumn || parentItem.isStack) &&
+      this._config.indexInParent !== undefined &&
+      this._config.indexInParent !== null
+    ) {
+      return this._layoutManager.getCurrentReturnIndex(
+        parentItem,
+        this._config.indexInParent,
+        this,
+      );
+    }
+    return index;
   }
 
   private withReturnSize(
@@ -1507,17 +1523,11 @@ function restoreNestedReturnLocations(
       const content = insertNestedReturns(root.content, returns, (item) =>
         item.type === ItemType.component ? item : undefined,
       );
-      return {
-        ...root,
-        popInParentIds,
-        content,
-        activeItemIndex:
-          content.length === 0
-            ? undefined
-            : active === undefined
-              ? 0
-              : content.indexOf(active),
-      };
+      let activeItemIndex: number | undefined;
+      if (content.length > 0) {
+        activeItemIndex = active === undefined ? 0 : content.indexOf(active);
+      }
+      return { ...root, popInParentIds, content, activeItemIndex };
     }
     case ItemType.row:
     case ItemType.column: {
