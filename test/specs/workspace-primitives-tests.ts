@@ -147,6 +147,45 @@ describe('Workspace primitives', () => {
     expect(q('.lm_lazy_loading', c2)).toBeNull();
   });
 
+  it('replaces only the previously mounted virtual root after a successful reload', async () => {
+    const layout = mk();
+    const registry = new LazyPanelRegistry();
+    const first = dv('first-root');
+    const next = dv('next-root');
+    registry.register({
+      type: 'first',
+      virtual: true,
+      loader: () => ({ rootHtmlElement: first }),
+    });
+    registry.register({
+      type: 'next',
+      virtual: true,
+      loader: async () => ({ rootHtmlElement: next }),
+    });
+    registry.register({
+      type: 'broken',
+      virtual: true,
+      loader: () => {
+        throw new Error('reload failed');
+      },
+    });
+    registry.bindToLayout(layout);
+    ld(layout, ['first']);
+
+    const container = itm(layout, 0).container;
+    const host = first.parentElement!;
+    const unrelated = host.appendChild(dv('unrelated'));
+    await registry.load('broken', container);
+    expect(first.parentElement).toBe(host);
+
+    await registry.load('next', container);
+    expect(first.parentElement).toBeNull();
+    expect(next.parentElement).toBe(host);
+    expect(Array.from(host.children)).toEqual([next, unrelated]);
+    await registry.load('next', container);
+    expect(Array.from(host.children)).toEqual([next, unrelated]);
+    registry.destroy();
+  });
   it('removes settled lazy errors on binding release and registry destruction', async () => {
     const layout = mk();
     let duringFormat: (() => void) | undefined;

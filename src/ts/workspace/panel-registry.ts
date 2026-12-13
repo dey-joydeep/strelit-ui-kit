@@ -55,6 +55,7 @@ export interface LazyPanelRegistryOptions {
 
 type LoadRes = Promise<ComponentContainerComponent | undefined>;
 type PendingLoad = { type: string; promise: LoadRes; cancel: () => void };
+type VirtualHost = { element: HTMLElement; mountedRoot?: HTMLElement };
 const isDomEl = (el: unknown): el is HTMLElement =>
   el !== null &&
   typeof el === 'object' &&
@@ -72,7 +73,7 @@ export class LazyPanelRegistry {
   private readonly _pending = new Map<ComponentContainer, PendingLoad>();
   private readonly _boundLayouts = new Map<StrelitLayout, () => void>();
   private readonly _types = new WeakMap<StrelitLayout, Map<string, boolean>>();
-  private readonly _vHosts = new WeakMap<ComponentContainer, HTMLElement>();
+  private readonly _vHosts = new WeakMap<ComponentContainer, VirtualHost>();
   private readonly _errors = new Map<ComponentContainer, () => void>();
   private readonly _virtualCleanups = new Set<() => void>();
   private _destroyed = false;
@@ -133,7 +134,8 @@ export class LazyPanelRegistry {
     if (existing?.type === type) return existing.promise;
     existing?.cancel();
     this.clearErr(container);
-    const vHost = this._vHosts.get(container);
+    const virtualHost = this._vHosts.get(container);
+    const vHost = virtualHost?.element;
     const desc = this._descriptors.get(type);
     if (!desc) {
       const err = new Error(`Panel "${type}" not registered`);
@@ -174,8 +176,8 @@ export class LazyPanelRegistry {
           : res;
         if (stale()) return undefined;
         const inner = (comp as StrelitLayoutVirtualComponent)?.rootHtmlElement;
-        if (vHost && isDomEl(inner) && inner !== vHost)
-          vHost.appendChild(inner);
+        if (virtualHost && isDomEl(inner) && inner !== vHost)
+          this.mountVirtualRoot(virtualHost, inner);
         return comp ?? undefined;
       } catch (err: unknown) {
         if (!stale()) this.onErr(err, type, container, vHost);
@@ -259,7 +261,7 @@ export class LazyPanelRegistry {
     const factory: StrelitLayoutComponentFactoryFunction = (c, s, v) => {
       const el = v ? c.element.ownerDocument.createElement('div') : undefined;
       if (el) {
-        this._vHosts.set(c, el);
+        this._vHosts.set(c, { element: el });
         const onRelease = () => {
           c.off('beforeComponentRelease', onRelease);
           this._virtualCleanups.delete(onRelease);
@@ -279,6 +281,22 @@ export class LazyPanelRegistry {
     map.set(type, virtual);
   }
 
+  private mountVirtualRoot(host: VirtualHost, root: HTMLElement): void {
+    const previous = host.mountedRoot;
+    if (root === previous && root.parentNode === host.element) return;
+
+    host.mountedRoot = root;
+    try {
+      if (previous?.parentNode === host.element) {
+        host.element.replaceChild(root, previous);
+      } else {
+        host.element.appendChild(root);
+      }
+    } catch (error) {
+      if (host.mountedRoot === root) host.mountedRoot = previous;
+      throw error;
+    }
+  }
   private mountDiv(t: HTMLElement, className: string, textContent: string) {
     const el = t.ownerDocument.createElement('div');
     return t.appendChild(Object.assign(el, { className, textContent }));
