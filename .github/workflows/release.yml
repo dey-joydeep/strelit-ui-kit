@@ -1,0 +1,239 @@
+name: Kit release
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/release-candidate.js
+      - test/smoke/release-candidate.test.cjs
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Verify only, or request manual npm approval
+        required: true
+        type: choice
+        options: [verify, stage]
+        default: verify
+      version:
+        description: Stable version recorded in the candidate manifests
+        required: true
+        type: string
+      commit:
+        description: Full SHA of the main commit to release
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: kit-release-${{ github.event_name == 'pull_request' && github.ref || 'dispatch' }}
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+  CANDIDATE: ${{ github.sha }}
+  REQUESTED_COMMIT: ${{ inputs.commit }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  prepare:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Select the checked-out candidate
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            VERSION="$(node -p 'require("./package.json").version')"
+          else
+            test "$REQUESTED_COMMIT" = "$CANDIDATE" || {
+              echo "::error::The requested commit must match the main SHA at dispatch."
+              exit 1
+            }
+          fi
+          node -e 'require("./scripts/release-candidate").releaseFiles(process.argv[1])' "$VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: node --test test/smoke/release-candidate.test.cjs
+      - name: Verify release candidate
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          npm run verify:ordered
+          npm run apitest:build
+      - name: Build package for pull request dry-run
+        if: github.event_name == 'pull_request'
+        run: npm run build
+      - name: Check JSR package without uploading
+        run: npm exec --yes --package=jsr@0.16.1 -- jsr publish --dry-run
+      - name: Freeze release files and check preparation
+        run: |
+          mkdir "$RUNNER_TEMP/kit-release"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/kit-release"
+          test -s "$RUNNER_TEMP/kit-release/strelit-ui-kit-$VERSION.tgz"
+          zip -qr "$RUNNER_TEMP/kit-release/strelit-ui-kit-$VERSION-dist.zip" dist
+          cd "$RUNNER_TEMP/kit-release"
+          node "$GITHUB_WORKSPACE/scripts/release-candidate.js" seal "$VERSION" "$CANDIDATE"
+          node "$GITHUB_WORKSPACE/scripts/release-candidate.js" verify "$VERSION" "$CANDIDATE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: kit-release
+          path: ${{ runner.temp }}/kit-release
+          if-no-files-found: error
+          retention-days: 30
+
+  stage-npm:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'stage'
+    needs: prepare
+    environment: npm-staging
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: kit-release
+          path: ${{ runner.temp }}/kit-release
+      - name: Stage the tested tarball
+        run: |
+          (
+            cd "$RUNNER_TEMP/kit-release"
+            node "$GITHUB_WORKSPACE/scripts/release-candidate.js" verify "$VERSION" "$CANDIDATE"
+          )
+          node scripts/release-candidate.js unpublished "$VERSION" "$CANDIDATE"
+          existing_tag="$(git ls-remote --tags origin "refs/tags/v$VERSION")"
+          test -z "$existing_tag" || {
+            echo "::error::The release tag already exists."
+            exit 1
+          }
+          npm install --global npm@11.21.3
+          test "$(npm config get tag)" = latest
+          npm stage publish "$RUNNER_TEMP/kit-release/strelit-ui-kit-$VERSION.tgz" --ignore-scripts
+          echo "Approve the staged package on npmjs.com, then rerun failed jobs." >> "$GITHUB_STEP_SUMMARY"
+
+  publish-jsr:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'stage'
+    needs: stage-npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: kit-release
+          path: ${{ runner.temp }}/kit-release
+      - name: Require the exact public npm tarball
+        working-directory: ${{ runner.temp }}/kit-release
+        run: node "$GITHUB_WORKSPACE/scripts/release-candidate.js" npm-approved "$VERSION" "$CANDIDATE"
+      - name: Publish the checked-out source to JSR
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          node scripts/release-candidate.js jsr-new "$VERSION" "$CANDIDATE"
+          NO_COLOR=1 npm exec --yes --package=jsr@0.16.1 -- jsr publish 2>&1 | tee "$RUNNER_TEMP/jsr-publish.log"
+          grep -Fx "Successfully published @strelit/core@$VERSION" "$RUNNER_TEMP/jsr-publish.log" || {
+            echo "::error::JSR did not confirm publication of this candidate."
+            exit 1
+          }
+
+  publish-github:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'stage'
+    needs: publish-jsr
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: kit-release
+          path: ${{ runner.temp }}/kit-release
+      - name: Verify registry state and publish release with checked assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/kit-release"
+          node "$GITHUB_WORKSPACE/scripts/release-candidate.js" npm-approved "$VERSION" "$CANDIDATE"
+          node "$GITHUB_WORKSPACE/scripts/release-candidate.js" jsr-public "$VERSION" "$CANDIDATE"
+          tag="v$VERSION"
+          tag_ref="refs/tags/$tag"
+          git_url="https://github.com/$GH_REPO.git"
+          tag_info="$(git ls-remote --tags "$git_url" "$tag_ref" "$tag_ref^{}")"
+          if [[ -z "$tag_info" ]]; then
+            gh api "repos/$GH_REPO/git/refs" -f ref="$tag_ref" -f sha="$CANDIDATE" > /dev/null
+          else
+            tag_commit="$(awk -v ref="$tag_ref^{}" '$2 == ref { print $1 }' <<< "$tag_info")"
+            if [[ -z "$tag_commit" ]]; then
+              tag_commit="$(awk -v ref="$tag_ref" '$2 == ref { print $1 }' <<< "$tag_info")"
+            fi
+            test "$tag_commit" = "$CANDIDATE" || { echo "::error::Tag points to a different commit."; exit 1; }
+          fi
+          lookup_release() {
+            gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" \
+              | jq -c --arg tag "$tag" 'flatten | map(select(.tag_name == $tag)) | first // empty'
+          }
+          release="$(lookup_release)"
+          if [[ -z "$release" ]]; then
+            gh release create "$tag" --verify-tag --draft --title "Strelit UI Kit $VERSION" --notes-file release-notes.md
+            release="$(lookup_release)"
+          fi
+          release_id="$(jq -er .id <<< "$release")"
+          test "$(jq -r .body <<< "$release")" = "$(cat release-notes.md)" || {
+            echo "::error::GitHub release notes differ from the candidate."
+            exit 1
+          }
+          jq -e --arg version "$VERSION" \
+            '.prerelease == false and all(.assets[]; .name == "SHA256SUMS.txt" or
+              .name == "strelit-ui-kit-\($version).tgz" or
+              .name == "strelit-ui-kit-\($version)-dist.zip")' <<< "$release" > /dev/null || {
+            echo "::error::GitHub release is a prerelease or contains unexpected assets."
+            exit 1
+          }
+          draft="$(jq -r .draft <<< "$release")"
+          for file in "strelit-ui-kit-$VERSION.tgz" "strelit-ui-kit-$VERSION-dist.zip" SHA256SUMS.txt; do
+            expected="sha256:$(sha256sum "$file" | cut -d ' ' -f1)"
+            match='.assets[] | select(.name == $file) | .digest'
+            actual="$(jq -r --arg file "$file" "$match" <<< "$release")"
+            if [[ -z "$actual" && "$draft" == true ]]; then
+              gh release upload "$tag" "$file"
+              actual="$(gh release view "$tag" --json assets | jq -r --arg file "$file" "$match")"
+            fi
+            test "$actual" = "$expected" || { echo "::error::Asset $file is missing or differs."; exit 1; }
+          done
+          if [[ "$draft" == true ]]; then
+            gh api --method PATCH "repos/$GH_REPO/releases/$release_id" \
+              -F draft=false -f make_latest=legacy > /dev/null
+          fi
