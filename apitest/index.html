@@ -102,6 +102,14 @@
             The target list follows the live layout. Pop-out may open a new
             browser window.
           </p>
+          <button
+            id="openCommandPalette"
+            class="control subtle-button"
+            type="button"
+            aria-haspopup="dialog"
+          >
+            Open command palette
+          </button>
         </section>
 
         <section class="control-card" aria-labelledby="componentTitle">
@@ -347,6 +355,32 @@ Choose a method to inspect its result.</pre>
         </details>
       </aside>
     </div>
+    <dialog
+      id="commandPalette"
+      class="control-card command-palette"
+      aria-labelledby="commandPaletteTitle"
+    >
+      <div class="section-heading">
+        <h2 id="commandPaletteTitle">Command palette</h2>
+        <button id="closeCommandPalette" class="control" type="button">
+          Close
+        </button>
+      </div>
+      <label for="commandSearch">Search commands</label>
+      <input
+        id="commandSearch"
+        class="control"
+        type="text"
+        role="combobox"
+        aria-controls="commandResults"
+        aria-expanded="false"
+        aria-autocomplete="list"
+        autocomplete="off"
+        autofocus
+      />
+      <ul id="commandResults" role="listbox" aria-label="Commands" hidden></ul>
+      <p id="commandSearchStatus" role="status"></p>
+    </dialog>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>
