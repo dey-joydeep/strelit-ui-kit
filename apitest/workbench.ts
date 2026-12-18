@@ -1,10 +1,12 @@
 import {
+  CommandRegistry,
   ComponentItem,
   ContentItem,
   ItemType,
   Side,
   type LayoutConfig,
   Stack,
+  type WorkspaceCommandContext,
   createLayoutConfigFromResolved,
 } from '../src';
 import * as Strelit from '../src';
@@ -17,6 +19,112 @@ function element<T extends HTMLElement>(selector: string): T {
     throw new Error(`Workbench element missing: ${selector}`);
   }
   return result;
+}
+
+class CommandPalette {
+  private readonly dialog = element<HTMLDialogElement>('#commandPalette');
+  private readonly search = element<HTMLInputElement>('#commandSearch');
+  private readonly results = element<HTMLElement>('#commandResults');
+  private readonly status = element<HTMLElement>('#commandSearchStatus');
+  private options: { element: HTMLElement; commandId: string }[] = [];
+  private selectedIndex = -1;
+
+  constructor(
+    private readonly commands: CommandRegistry,
+    private readonly context: WorkspaceCommandContext,
+  ) {
+    const close = element<HTMLButtonElement>('#closeCommandPalette');
+    close.addEventListener('click', () => this.dialog.close());
+    this.search.addEventListener('input', () => this.filter());
+    this.search.addEventListener('keydown', (event) => this.onKeyDown(event));
+  }
+
+  open(): boolean {
+    if (this.dialog.open) return false;
+    this.search.value = '';
+    this.filter();
+    this.dialog.showModal();
+    return true;
+  }
+
+  private filter(): void {
+    const query = this.search.value.trim().toLowerCase();
+    this.options = [];
+    this.results.replaceChildren();
+    for (const command of this.commands.list()) {
+      if (!command.title?.toLowerCase().includes(query)) continue;
+      const option = document.createElement('li');
+      option.id = `command-option-${this.results.childElementCount}`;
+      option.textContent = command.title;
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', 'false');
+      // Workbench predicates are side-effect free. The registry rechecks on execution.
+      if (command.when?.(this.context) === false) {
+        option.setAttribute('aria-disabled', 'true');
+      } else {
+        this.options.push({ element: option, commandId: command.id });
+        option.addEventListener('click', () => this.run(command.id));
+      }
+      this.results.append(option);
+    }
+    this.results.hidden = this.results.childElementCount === 0;
+    this.search.setAttribute('aria-expanded', String(!this.results.hidden));
+    this.status.textContent = this.results.hidden
+      ? 'No matching commands.'
+      : '';
+    this.selectedIndex = -1;
+    this.search.removeAttribute('aria-activedescendant');
+    if (this.options.length > 0) this.select(0);
+  }
+
+  private select(index: number): void {
+    this.options[this.selectedIndex]?.element.setAttribute(
+      'aria-selected',
+      'false',
+    );
+    this.selectedIndex = index;
+    const option = this.options[index].element;
+    option.setAttribute('aria-selected', 'true');
+    this.search.setAttribute('aria-activedescendant', option.id);
+    if (this.dialog.open) option.scrollIntoView({ block: 'nearest' });
+  }
+
+  private run(commandId: string, event?: KeyboardEvent): void {
+    if (!this.dialog.open) return;
+    // Close first so native focus restoration cannot override the command.
+    this.dialog.close();
+    void this.commands.execute(commandId, { ...this.context, event });
+  }
+
+  private onKeyDown(event: KeyboardEvent): void {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      this.options.length === 0
+    ) {
+      return;
+    }
+    switch (event.key) {
+      case 'ArrowDown':
+      case 'ArrowUp': {
+        event.preventDefault();
+        const direction = event.key === 'ArrowDown' ? 1 : -1;
+        const count = this.options.length;
+        this.select((this.selectedIndex + direction + count) % count);
+        break;
+      }
+      case 'Enter':
+        event.preventDefault();
+        if (!event.repeat) {
+          this.run(this.options[this.selectedIndex].commandId, event);
+        }
+        break;
+    }
+  }
 }
 
 /** Human-operated controls for the local API demo. */
@@ -47,6 +155,7 @@ export class Workbench {
   private targetSelectionInitialized = false;
 
   constructor(private readonly app: App) {
+    this.installCommandPalette();
     element<HTMLButtonElement>('#configFromPresetButton').addEventListener(
       'click',
       () => this.showPresetConfig(),
@@ -124,6 +233,38 @@ export class Workbench {
     this.refresh();
     this.refreshMethods();
     this.log('Standard layout loaded. Try a tab, pane control, or API action.');
+  }
+
+  private installCommandPalette(): void {
+    const commands = new CommandRegistry({
+      onError: (error) => this.reportError(error),
+    });
+    const palette = new CommandPalette(commands, { layout: this.app.layout });
+    const opener = element<HTMLButtonElement>('#openCommandPalette');
+    opener.addEventListener('click', () => palette.open());
+    commands.register({
+      id: 'workbench.openCommandPalette',
+      shortcut: 'Mod+K',
+      when: ({ event }) => !event?.repeat && !event?.isComposing,
+      execute: () => palette.open(),
+    });
+    commands.register({
+      id: 'workbench.copyLiveConfig',
+      title: 'Copy current layout to editor',
+      execute: () => this.showLiveConfig(),
+    });
+    commands.register({
+      id: 'workbench.editConfig',
+      title: 'Edit layout configuration',
+      execute: () => this.configEditor.focus(),
+    });
+    commands.register({
+      id: 'workbench.closeSelectedComponent',
+      title: 'Close selected component',
+      when: () => this.target?.isClosable === true,
+      execute: () => this.runAction('close'),
+    });
+    commands.bindShortcuts(document);
   }
 
   private get components(): ComponentItem[] {
@@ -212,11 +353,10 @@ export class Workbench {
     }
   }
 
-  private runAction(): void {
+  private runAction(action = this.actionSelect.value): void {
     try {
       const layout = this.app.layout;
       const target = this.target;
-      const action = this.actionSelect.value;
       if (action === 'blur') {
         layout.clearComponentFocus();
       } else if (action === 'popin') {

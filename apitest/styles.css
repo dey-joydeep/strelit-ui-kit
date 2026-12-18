@@ -243,6 +243,47 @@ button {
   color: #62738f;
   background: #f6f8fc;
 }
+.command-palette {
+  width: min(440px, calc(100% - 32px));
+  margin: auto;
+  color: inherit;
+  background: var(--strelit-content-bg, #fff);
+}
+.command-palette::backdrop {
+  background: #15203999;
+}
+.command-palette .section-heading {
+  margin-bottom: 8px;
+}
+.command-palette ul {
+  max-height: 40vh;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.command-palette [role='option'] {
+  padding: 9px;
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.command-palette [role='option'][aria-selected='true'] {
+  background: #e6edff;
+  color: #27354d;
+}
+.command-palette [aria-disabled='true'] {
+  color: #68768d;
+  cursor: default;
+}
+#commandSearchStatus {
+  margin: 0;
+  color: #68768d;
+  font-size: 12px;
+}
+#commandSearchStatus:not(:empty) {
+  margin-top: 8px;
+}
 .drag-source {
   margin-top: 8px;
   border-style: dashed !important;

@@ -12,6 +12,13 @@ live `saveLayout()` result. **Current layout** converts saved state into an
 editable `LayoutConfig`; `saveLayout()` output itself is a resolved config and
 must not be passed directly to `loadLayout()`.
 
+Press **Cmd+K** on macOS or **Ctrl+K** elsewhere to open the command palette
+from outside editing fields. The sidebar's **Open command palette** button also
+opens it. Search by command label, then use the arrow keys and Enter or click a
+result. Escape dismisses the palette. The available commands can copy the
+current layout to the editor, focus the editor, or close the selected closable
+component.
+
 The **Header position** selector moves every stack header in the current
 canvas immediately. The `standard` preset starts with all headers at the top,
 placing their controls at the top right. Choose Bottom, Left, or Right to compare
