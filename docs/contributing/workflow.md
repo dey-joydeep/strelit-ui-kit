@@ -71,6 +71,39 @@ for administrators so a failed required check cannot be bypassed during a
 routine merge. Repository settings are a separate deployment step; editing
 this file does not change them.
 
+## Shared Setup In A Worktree
+
+`AGENTS.md`, the skills under `.agents/skills/`, the Git hook, and the
+verification commands are shared repository files. Use any AI client or follow
+the workflow manually. The same review and verification requirements apply.
+
+Create a scoped worktree from the commit or branch that contains the shared
+setup. For a task based on the latest `main`:
+
+```powershell
+git fetch origin main
+git worktree add -b my-task ../strelit-my-task origin/main
+Set-Location ../strelit-my-task
+```
+
+Git checks out the committed guidance and tooling in the new worktree. Open
+your AI client there and use its skill discovery when available. Otherwise,
+point it to `AGENTS.md` and the relevant `SKILL.md` in that checkout. For
+example, request `strelit-plan-modernization` with a task goal or
+`strelit-review-modernization` with a diff or commit range. Each client can use
+the same files in place.
+
+Keep personal models, permissions, and custom roles in your client's
+user-level configuration if you want them in every worktree. Repo-local
+`.codex/` is ignored, and Git leaves those files in the worktree where they were
+created. Use Git's local exclude file for other personal paths.
+
+On Windows, a worktree with the same dependency lockfile can use a local
+`node_modules` junction when the primary checkout's installation matches that
+lockfile. Run dependency installs in the primary checkout while sharing the
+installation. Use a separate installation for a task that changes its
+dependency manifest or lockfile. Run verification from the task worktree.
+
 ## Preferred Validation Set
 
 During iteration, run the narrowest relevant checks. Before handoff, run:
