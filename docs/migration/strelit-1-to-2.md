@@ -1,4 +1,11 @@
-# Upgrade from Strelit UI Kit 1.x to 2.0
+# Upgrade from Strelit UI Kit 1.x to 2.x
+
+Upgrade the npm package with `npm install strelit-ui-kit@^2`. If you use
+`@strelit/core` from JSR, upgrade it and your npm stylesheet assets to the
+same 2.x version. Back up any saved layouts before updating your application.
+
+Review how your application keeps tabs docked, closes protected components,
+and places overlays before testing the upgrade.
 
 In Strelit UI Kit 1.x, applications could rely on
 `isClosable: false` to suppress the header popout for a non-closable component.
@@ -9,6 +16,8 @@ In 2.0, closing, popping out, and dragging a tab have independent controls.
 In 1.x, an application could configure a single-component layout like this:
 
 ```typescript
+import type { LayoutConfig } from 'strelit-ui-kit';
+
 const layoutConfig = {
   root: {
     type: 'component',
@@ -18,24 +27,25 @@ const layoutConfig = {
 } satisfies LayoutConfig;
 ```
 
-In 2.0, keep `isClosable: false` and hide the header popout explicitly.
-Set `reorderEnabled: false` if the tab also needs to stay in place:
+In 2.x, keep `isClosable: false` and hide the header popout explicitly.
 
 ```typescript
+import type { LayoutConfig } from 'strelit-ui-kit';
+
 const layoutConfig = {
   root: {
     type: 'component',
     componentType: 'inspector',
     isClosable: false,
     header: { popout: false },
-    reorderEnabled: false,
   },
 } satisfies LayoutConfig;
 ```
 
-Both examples assume `LayoutConfig` is imported as a type and `inspector`
-is a registered component. The root component is automatically wrapped in a
-stack. For an explicitly configured stack, its header setting takes precedence.
+Register `inspector` before calling `layout.loadLayout(layoutConfig)`.
+Set `reorderEnabled: false` on the component if the tab also needs to stay in
+place. Strelit wraps the root component in a stack. For an explicitly
+configured stack, its header setting takes precedence.
 
 In 1.x, any non-closable tab hid the shared popout button for the entire
 stack, even when a closable tab was active. In 2.0, that button can appear
@@ -60,11 +70,21 @@ to the viewport or appear above other panes, render it outside the pane.
 For example, mount it in a top-level overlay container under `document.body`
 in the same window.
 
-## Major-release review
+## Close or remove a protected component
 
 `ComponentItem.close()` now honors `isClosable: false`. If your application
 intentionally removes protected components through that method in 1.x, call
 `ContentItem.remove()` for those explicit removals in 2.0.
+
+```typescript
+import type { ComponentItem } from 'strelit-ui-kit';
+
+function removeInspector(inspector: ComponentItem): void {
+  inspector.remove();
+}
+```
+
+## Check what returns when a popout closes
 
 Browser-window Close now returns non-closable tabs to the live parent even
 when `popInOnClose` is `false`. In a mixed stack that setting dismisses
@@ -72,13 +92,16 @@ closable tabs and preserves the protected tabs in their relative order.
 Explicit Dock returns the full stack. See the [closure matrix and recovery
 limits](../popouts/index.md#closing-and-docking).
 
-The scoped contract change lets a user move a component without granting
-permission to close it. The first affected release is 2.0.0. The compatibility
-disposition is to migrate consumers that relied on the 1.x behavior to the
-explicit header and tab settings above. The
-[historical 1.0 contract](../architecture/stable-contract-1.0.md) and
-[product evolution policy](../architecture/product-evolution-policy.md) define
-the release boundary and the active Bridge phase.
+## Verify the upgrade
+
+1. Load a saved layout and check that a protected tab stays docked when its
+   stack has `header.popout: false`. Save and reopen the layout to verify the policy.
+2. Close a popout through the browser window and confirm protected tabs return
+   to the parent. Try the explicit Dock control separately.
+3. Open any viewport-level dialogs or menus and confirm they still appear above
+   adjacent panes.
+
+## Major-release review
 
 Regression coverage in
 [`header-closability-drag-tests.ts`](../../test/specs/header-closability-drag-tests.ts)

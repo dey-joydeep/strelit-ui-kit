@@ -41,9 +41,10 @@ The `standard` preset uses whole-stack pop-out and returns on child close. The
 `popoutMaximiseDemo` preset opens a child window with two side-by-side stacks:
 click a stack's square control to expand it, then click again to restore the
 split. Set `popInOnClose` to `false` in the JSON editor to display a pop-in
-button in the child; in that mode, closing the browser window discards its
-content while the pop-in button returns it. In a pop-out with one stack, closing
-its last tab returns the remaining content. With multiple stacks, a tab's X
+button in the child. In that mode, closing the browser window dismisses
+closable tabs and returns protected tabs to the parent. The Dock control
+returns the full pop-out. In a pop-out with one returnable stack, closing its
+sole remaining closable tab docks it. With multiple stacks, a tab's X
 closes only that tab. Subwindows hide stack-header close and pop-out controls;
 applications can still create nested pop-outs programmatically. Use the normal
 URL for manual tests.

@@ -4,8 +4,8 @@ Strelit separates user-facing configuration from normalized runtime configuratio
 
 - `LayoutConfig` and item config interfaces accept the Strelit input schema.
 - `ResolvedLayoutConfig` and resolved item interfaces contain explicit defaults and normalized units.
-- `resolveLayoutConfig()` performs defaulting and normalization without accepting Golden Layout field aliases.
-- `createLayoutConfigFromResolved()` creates a serializable Strelit config.
+- `resolveLayoutConfig()` applies defaults and normalizes values in the Strelit schema.
+- `createLayoutConfigFromResolved()` converts a resolved snapshot, such as the result of `saveLayout()`, to a serializable `LayoutConfig` for `loadLayout()`.
 
 ## Normalization
 
@@ -19,11 +19,15 @@ Resolution performs these transformations:
 - component-state copying uses the same depth and node limits and performs an iterative clone so hostile input cannot exhaust the JavaScript call stack
 - a layout and all nested open popouts share one resolution budget, so limits cannot be bypassed by distributing input across popout configurations
 
-Invalid or obsolete Golden Layout fields are not migrated by the runtime. Run the migration tool before loading old saved layouts.
+Pass a `LayoutConfig` to `loadLayout()`. For older applications, choose the
+guide for your input format in the [migration index](../migration/index.md).
 
 ## Minification
 
-`minifyResolvedLayoutConfig()` and `unminifyResolvedLayoutConfig()` provide compact storage for Strelit resolved configs. Their key map represents the current Strelit schema and is not a compatibility decoder for Golden Layout payloads.
+`minifyResolvedLayoutConfig()` and `unminifyResolvedLayoutConfig()` provide
+compact storage for resolved configs in the current Strelit schema. Use
+`unminifyResolvedLayoutConfig()` on data written by the matching Strelit
+minifier.
 
 The `strelit-window` URL parameter carries a lookup key. The matching
 `localStorage` entry contains the minified resolved config as JSON, including

@@ -1,4 +1,5 @@
-Strelit UI Kit is a TypeScript docking and workspace layout library derived from the Golden Layout codebase and being modernized as a standalone product line.
+Strelit UI Kit is a TypeScript library for building docking workspaces with tabs,
+resizable panes, and browser popout windows.
 
 # Table of Contents
 
@@ -25,8 +26,9 @@ Strelit UI Kit is a TypeScript docking and workspace layout library derived from
 
 ## Library (using npm)
 
-Use `npm install strelit-ui-kit` to install the published package, or build
-from source using the steps below. See
+Use `npm install strelit-ui-kit@^2` to install the published package, or build
+from source using the steps below. Follow the [quick start](../README.md#quick-start)
+to create a workspace, apply a theme, and save and restore a layout. See
 [npm](https://www.npmjs.com/package/strelit-ui-kit),
 [JSR](https://jsr.io/@strelit/core), and
 [GitHub Releases](https://github.com/dey-joydeep/strelit-ui-kit/releases) for published versions.
@@ -134,8 +136,4 @@ A component in a layout can be 'popped' out into a separate browser window. It c
 To upgrade an existing Strelit application, follow the
 [Strelit UI Kit 1.x to 2.0 migration guide](./migration/strelit-1-to-2.md).
 
-If you are migrating from older Golden Layout based applications or from earlier internal Strelit snapshots, review the migration notes [here](./migration/index.md).
-
-An automated migration helper is also available from the repository root:
-
-- `npm run migrate:golden-layout -- --target <path> --dry-run`
+For other migrations, see the [migration index](./migration/index.md).

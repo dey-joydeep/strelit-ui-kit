@@ -1,6 +1,7 @@
 # Strelit UI Kit
 
-Strelit UI Kit is a TypeScript docking and workspace layout library derived from the Golden Layout codebase and being modernized as a standalone product line under `CTHub`.
+Strelit UI Kit is a TypeScript library for building docking workspaces with tabs,
+resizable panes, and browser popout windows.
 
 ## Current State
 
@@ -12,13 +13,11 @@ Strelit UI Kit is a TypeScript docking and workspace layout library derived from
 - Formatting with `Prettier`
 - API surface checks with `api-extractor`
 - HTML docs generated with `TypeDoc`
-- Migration guide and codemod available for Golden Layout adopters
 
 ## Versioning
 
 This repository uses Strelit's own version line. For **Strelit UI Kit 2.0.0**,
 see the [1.x to 2.0 migration guide](docs/migration/strelit-1-to-2.md).
-**Golden Layout v2** refers to the upstream project.
 
 - `1.0.0` defines the first stable Strelit release, with its supported API, configuration, styling, and packaging boundary recorded in [the 1.0 contract](https://github.com/dey-joydeep/strelit-ui-kit/blob/main/docs/architecture/stable-contract-1.0.md).
 - After `1.0.0`, semantic versioning applies normally:
@@ -29,9 +28,87 @@ see the [1.x to 2.0 migration guide](docs/migration/strelit-1-to-2.md).
 See [VERSIONING.md](https://github.com/dey-joydeep/strelit-ui-kit/blob/main/VERSIONING.md) for the repo policy.
 See the [changelog](CHANGELOG.md) for release changes.
 
-## Installation
+## Quick start
 
-Install the published npm package with `npm install strelit-ui-kit`.
+In a browser application with a bundler that supports TypeScript and CSS imports,
+install Strelit UI Kit 2.x.
+
+```bash
+npm install strelit-ui-kit@^2
+```
+
+In `index.html`, add a workspace container with an explicit height and
+controls for saving and restoring the layout.
+
+```html
+<button id="save-layout" type="button">Save layout</button>
+<button id="restore-layout" type="button">Restore layout</button>
+<div id="workspace" style="height: 60vh"></div>
+<script type="module" src="/main.ts"></script>
+```
+
+In `main.ts`, load the base stylesheet followed by one theme. Register the
+component type before loading a layout that uses it.
+
+```typescript
+import {
+  createLayoutConfigFromResolved,
+  StrelitLayout,
+  type LayoutConfig,
+} from 'strelit-ui-kit';
+import 'strelit-ui-kit/dist/css/strelit-base.css';
+import 'strelit-ui-kit/dist/css/themes/strelit-dark-theme.css';
+
+const workspace = document.querySelector<HTMLElement>('#workspace');
+if (!workspace) throw new Error('Missing workspace container');
+
+const layout = new StrelitLayout(workspace);
+layout.resizeWithContainerAutomatically = true;
+layout.registerComponentFactoryFunction('notes', (container) => {
+  const panel = document.createElement('p');
+  panel.textContent = 'Workspace notes';
+  container.element.append(panel);
+  return panel;
+});
+
+const initialLayout: LayoutConfig = {
+  root: { type: 'component', componentType: 'notes', title: 'Notes' },
+};
+layout.loadLayout(initialLayout);
+
+const storageKey = 'example:workspace-layout';
+document.querySelector('#save-layout')?.addEventListener('click', () => {
+  const config = createLayoutConfigFromResolved(layout.saveLayout());
+  localStorage.setItem(storageKey, JSON.stringify(config));
+});
+document.querySelector('#restore-layout')?.addEventListener('click', () => {
+  const saved = localStorage.getItem(storageKey);
+  if (saved !== null) {
+    const config: LayoutConfig = JSON.parse(saved);
+    layout.loadLayout(config);
+  }
+});
+```
+
+`saveLayout()` returns a resolved snapshot. Converting it before storing the
+JSON gives you the input shape expected by `loadLayout()`. This example restores
+the JSON it wrote to browser storage. See [config resolution](docs/config/config-resolution.md)
+for input validation and [popout behavior](docs/popouts/index.md) for layouts
+that open child windows. Call `layout.destroy()` when your application removes
+the workspace.
+
+Start your application's dev server to open the workspace. To customize the
+theme, put the following rules in `workspace.css` and add
+`import './workspace.css';` after the theme import in `main.ts`.
+Strelit renders `.lm_strelit` on its layout root and `.lm_content` on pane content.
+
+```css
+#workspace .lm_strelit {
+  --strelit-surface-bg: #182033;
+  --strelit-tab-active-bg: #304362;
+}
+```
+
 See [npm](https://www.npmjs.com/package/strelit-ui-kit),
 [JSR](https://jsr.io/@strelit/core), and
 [GitHub Releases](https://github.com/dey-joydeep/strelit-ui-kit/releases) for published versions.
@@ -55,7 +132,6 @@ npm run lint
 npm run build
 npm run doc
 npm run apitest:serve
-npm run migrate:golden-layout -- --target ../my-app --dry-run
 ```
 
 `npm run apitest:serve` opens the local [Layout Workbench](https://github.com/dey-joydeep/strelit-ui-kit/blob/main/apitest/README.md)
@@ -101,14 +177,9 @@ Keep the JSR package and npm style asset versions aligned.
 
 ## Notes
 
-- Strelit exposes its own API and configuration contract; Golden Layout compatibility is handled by the migration tool rather than the runtime.
 - The original upstream license notices are preserved where required.
 
 ## Migration
 
-For a Strelit upgrade, see the [Strelit UI Kit 1.x to 2.0 migration guide](docs/migration/strelit-1-to-2.md).
-
-If you are moving an existing Golden Layout based application onto Strelit UI Kit:
-
-- read [docs/migration/index.md](https://github.com/dey-joydeep/strelit-ui-kit/blob/main/docs/migration/index.md)
-- run `npm run migrate:golden-layout -- --target <path> --dry-run`
+Follow the [Strelit UI Kit 1.x to 2.0 upgrade guide](docs/migration/strelit-1-to-2.md)
+for an existing Strelit app. For other migrations, see the [migration index](docs/migration/index.md).
