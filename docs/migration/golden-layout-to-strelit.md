@@ -2,21 +2,30 @@
 
 Strelit UI Kit is based on Golden Layout v2.6.0. This guide is for applications that use Golden Layout naming, package imports, source APIs, CSS selectors, or saved layouts and want to migrate to Strelit's modern module API.
 
-## What Changes Automatically
+## Run the migration tool
 
-The repository includes a conservative migration helper. It uses the TypeScript parser for JavaScript and TypeScript files and a schema-aware transformer for recognized layout JSON:
-
-```bash
-npm run migrate:golden-layout -- --target ../my-app --dry-run
-```
-
-To apply the changes:
+From the root of a Strelit UI Kit repository checkout, install its development
+dependencies with `npm ci` using Node.js 24. Point the migration tool at your
+application directory or an individual source or JSON file. For a Golden Layout
+v2 application, start with a dry run.
 
 ```bash
-npm run migrate:golden-layout -- --target ../my-app --write
+npm run migrate:golden-layout -- --target ../my-app --from v2 --dry-run
 ```
 
-Use `--from v1` or `--from v2` when migrating saved layouts from a known Golden Layout generation. The default `--from auto` applies shared deterministic transformations, while explicit modes add generation-specific diagnostics. A standalone component JSON object containing only v1's `componentName` marker is intentionally migrated only with `--from v1`, because the same shape can be unrelated application metadata during an automatic repository scan.
+Review the proposed changes and any manual-review findings. When you are ready
+to modify your application files, run the same command with `--write`.
+
+```bash
+npm run migrate:golden-layout -- --target ../my-app --from v2 --write
+```
+
+Use `--from v1` for a Golden Layout v1 application. The default `--from auto` applies shared deterministic transformations, while explicit modes add generation-specific diagnostics. A standalone component JSON object containing only v1's `componentName` marker is intentionally migrated only with `--from v1`, because the same shape can be unrelated application metadata during an automatic repository scan.
+
+## What changes automatically
+
+The tool uses the TypeScript parser for JavaScript and TypeScript files and a
+schema-aware transformer for recognized layout JSON.
 
 The tool currently rewrites:
 
@@ -29,7 +38,7 @@ The tool currently rewrites:
 - legacy type names `AbstractContentItem` -> `ContentItem`
 - `SizeUnitEnum` and its dotted helpers -> `SizeUnit` and named module helpers
 - namespace types such as `LayoutConfig.Settings` -> module types such as `LayoutConfigSettings`
-- receiver-aware layout, container, and stack methods such as `toConfig()` -> `saveLayout()` when the receiver can be proven
+- receiver-aware method calls such as layout-manager `toConfig()` -> `saveLayout()` when the receiver can be proven
 - dotted config helpers such as `LayoutConfig.resolve()` -> named module functions
 - saved-layout fields including `content`, `componentName`, numeric sizing, array IDs, header settings, labels, and legacy popout dimensions
 - numeric `width`, `height`, `minWidth`, `minHeight`, `minItemWidth`, and `minItemHeight` fields in typed layout literals when their replacement is unambiguous
@@ -84,8 +93,12 @@ Strelit UI Kit is not a re-published Golden Layout package. Expect these differe
 
 1. Run the migration helper in `--dry-run` mode.
 2. Review the planned file changes.
-3. Re-run with `--write`.
-4. Fix any application-specific breakages by hand.
-5. Rebuild and retest your application.
-6. Resolve every manual-review warning before compiling against Strelit.
-7. Run the migrated application's own typecheck, build, and behavioral tests; a warning-free codemod run is not a substitute for application verification.
+3. Re-run with `--write` and resolve every manual-review finding.
+4. Install Strelit UI Kit and check the [Strelit quick start](../../README.md#quick-start)
+   for component registration, stylesheet imports, and loading and saving layouts.
+5. Load your converted layout JSON with `loadLayout()`. If you stored compact
+   Golden Layout payloads, export ordinary layout JSON with the matching Golden
+   Layout version before running the tool. Strelit's compact decoder expects
+   Strelit data.
+6. Run your application's typecheck, build, and behavioral tests, including a
+   load, save, and restore with migrated data.
