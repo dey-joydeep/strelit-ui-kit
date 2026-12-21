@@ -187,17 +187,32 @@ const receiverDependentMethodNames = new Set([
   'setActiveContentItem',
 ]);
 
+const quotedPackageSpecifier =
+  /(['"])((?:golden-layout|strelit-ui-kit)(?:\/(?:\\[\s\S]|(?!\1)[^\\])*)?)\1/g;
+const bareStylesheetUrl =
+  /(\b[uU][rR][lL]\(\s*)((?:golden-layout|strelit-ui-kit)\/(?:dist|src)\/(?:css|less|scss)\/(?:\\[^\r\n]|[^\\'"()\s])+)(\s*\))/g;
+const textPackageSpecifier = new RegExp(
+  quotedPackageSpecifier.source + '|' + bareStylesheetUrl.source,
+  'g',
+);
+
 const textReplacements = [
   {
     name: 'package import',
-    pattern: /(['"])(golden-layout(?:\/[^'"]+)?)\1/g,
-    replacement: (_match, quote, specifier) =>
-      `${quote}${migratePackagePath(specifier)}${quote}`,
+    pattern: textPackageSpecifier,
+    replacement: (_match, quote, quoted, open, bare, close) =>
+      quote === undefined
+        ? `${open}${migratePackagePath(bare)}${close}`
+        : `${quote}${migratePackagePath(quoted)}${quote}`,
   },
   {
     name: 'branded root selector',
-    pattern: /\blm_goldenlayout\b/g,
-    replacement: 'lm_strelit',
+    pattern: new RegExp(
+      textPackageSpecifier.source + '|\\blm_goldenlayout\\b',
+      'g',
+    ),
+    replacement: (match) =>
+      match === 'lm_goldenlayout' ? 'lm_strelit' : match,
   },
 ];
 
@@ -613,15 +628,23 @@ function isDynamicRequireMember(node) {
   );
 }
 
-function getStaticDynamicImportSpecifier(node) {
+function getDynamicImportSpecifierPrefix(node) {
   const expression = ts.isAwaitExpression(node) ? node.expression : node;
   if (
     ts.isCallExpression(expression) &&
     expression.expression.kind === ts.SyntaxKind.ImportKeyword &&
-    expression.arguments.length === 1 &&
-    ts.isStringLiteral(expression.arguments[0])
+    expression.arguments.length > 0
   ) {
-    return expression.arguments[0].text;
+    let specifier = expression.arguments[0];
+    while (ts.isParenthesizedExpression(specifier)) {
+      specifier = specifier.expression;
+    }
+    if (ts.isStringLiteralLike(specifier)) {
+      return specifier.text;
+    }
+    if (ts.isTemplateExpression(specifier)) {
+      return specifier.head.text;
+    }
   }
   return undefined;
 }
@@ -820,7 +843,7 @@ function collectManualOnlySourceContext(sourceFile) {
       const dynamicImportSpecifier =
         node.initializer === undefined
           ? undefined
-          : getStaticDynamicImportSpecifier(node.initializer);
+          : getDynamicImportSpecifierPrefix(node.initializer);
       if (
         requireSpecifier !== undefined &&
         isManualOnlyGoldenLayoutSpecifier(requireSpecifier)
@@ -868,7 +891,7 @@ function collectManualOnlySourceContext(sourceFile) {
       );
       return;
     }
-    const dynamicImportSpecifier = getStaticDynamicImportSpecifier(node);
+    const dynamicImportSpecifier = getDynamicImportSpecifierPrefix(node);
     if (
       dynamicImportSpecifier !== undefined &&
       isGoldenLayoutPackageSpecifier(dynamicImportSpecifier)
@@ -1178,6 +1201,12 @@ function isGoldenLayoutPackageSpecifier(specifier) {
   );
 }
 
+function isPackageSubpath(text) {
+  return (
+    text.startsWith('golden-layout/') || text.startsWith('strelit-ui-kit/')
+  );
+}
+
 function isGoldenLayoutJsEntryRelativePath(relativePath) {
   return /^(?:(?:dist(?:\/(?:esm|cjs|browser))?|src)\/)?index\.m?js$/.test(
     relativePath,
@@ -1190,6 +1219,8 @@ const unsupportedPackageSubpathReview =
   'unsupported Golden Layout package subpath requires manual migration';
 const scssThemeImportReview =
   'SCSS theme imports require a manual Strelit theme selection';
+const unsupportedStylesheetImportReview =
+  'unsupported Golden Layout stylesheet import requires manual migration';
 
 function classifyGoldenLayoutPackageSpecifier(specifier) {
   if (specifier === 'golden-layout') {
@@ -1212,29 +1243,50 @@ function classifyGoldenLayoutPackageSpecifier(specifier) {
     };
   }
 
-  const styleMatch = /^(?:dist|src)\/(css|less|scss)\/(.+)$/.exec(relativePath);
+  const styleMatch =
+    /^(?:dist|src)\/(css|less|scss)\/([^?#]*)([?#][\s\S]*)?$/.exec(
+      relativePath,
+    );
   if (styleMatch !== null) {
-    const [, styleType, originalFile] = styleMatch;
+    if (/[\r\n]/.test(relativePath)) {
+      return {
+        migrated: specifier,
+        manualReview:
+          'multiline Golden Layout stylesheet import requires manual migration',
+      };
+    }
+    const [, styleType, originalFile, suffix = ''] = styleMatch;
+    const extension = `.${styleType}`;
+    if (
+      originalFile === `goldenlayout-base${extension}` ||
+      originalFile === `base${extension}`
+    ) {
+      return {
+        migrated: `strelit-ui-kit/dist/${styleType}/strelit-base${extension}${suffix}`,
+      };
+    }
+
     if (
       styleType === 'scss' &&
-      /(?:^|\/)_?goldenlayout-[^/?#]+-theme\.scss(?:[?#].*)?$/.test(
-        originalFile,
-      )
+      /^(?:themes\/)?_?goldenlayout-[^/]+-theme\.scss$/.test(originalFile)
     ) {
       return { migrated: specifier, manualReview: scssThemeImportReview };
     }
 
-    let file = originalFile
-      .replace(/(^|\/)(?:goldenlayout-)?base\./, '$1strelit-base.')
-      .replace(/(^|\/)goldenlayout-/, '$1strelit-');
-    if (
-      (styleType === 'css' || styleType === 'less') &&
-      /(?:^|\/)strelit-[^/?#]+-theme\.(?:css|less)(?:[?#].*)?$/.test(file) &&
-      !file.startsWith('themes/')
-    ) {
-      file = `themes/${file}`;
+    const themeMatch =
+      /^(?:themes\/)?goldenlayout-(borderless-dark|dark|light|soda|translucent)-theme(\.(?:css|less))$/.exec(
+        originalFile,
+      );
+    if (themeMatch !== null && themeMatch[2] === extension) {
+      return {
+        migrated: `strelit-ui-kit/dist/${styleType}/themes/strelit-${themeMatch[1]}-theme${extension}${suffix}`,
+      };
     }
-    return { migrated: `strelit-ui-kit/dist/${styleType}/${file}` };
+
+    return {
+      migrated: specifier,
+      manualReview: unsupportedStylesheetImportReview,
+    };
   }
 
   return {
@@ -1754,6 +1806,31 @@ function transformSourceContent(content, filePath) {
     applied.push(name);
   }
 
+  function addPackageSpecifierEdit(node, migrated) {
+    const literal = node.getText(sourceFile);
+    const quote = literal[0];
+    const suffixStart = node.text.search(/[?#]/);
+    if (suffixStart === -1) {
+      addEdit(node, quote + migrated + quote, 'package import');
+      return;
+    }
+
+    const originalPath = node.text.slice(0, suffixStart);
+    if (!literal.startsWith(quote + originalPath)) {
+      sourceManualReviews.add(
+        'escaped Golden Layout package path requires manual migration to preserve its resource suffix',
+      );
+      return;
+    }
+
+    const [migratedPath] = migrated.split(/[?#]/, 1);
+    addEdit(
+      node,
+      quote + migratedPath + literal.slice(1 + suffixStart),
+      'package import',
+    );
+  }
+
   function removeRedundantObjectProperty(property) {
     const propertyEnd = property.getEnd();
     const scanner = ts.createScanner(
@@ -1820,12 +1897,7 @@ function transformSourceContent(content, filePath) {
       }
       const migrated = classification.migrated;
       if (migrated !== node.moduleSpecifier.text) {
-        const quote = normalized[node.moduleSpecifier.getStart(sourceFile)];
-        addEdit(
-          node.moduleSpecifier,
-          `${quote}${migrated}${quote}`,
-          'package import',
-        );
+        addPackageSpecifierEdit(node.moduleSpecifier, migrated);
       }
     }
 
@@ -2008,12 +2080,7 @@ function transformSourceContent(content, filePath) {
       }
       const migrated = classification.migrated;
       if (migrated !== moduleSpecifier.text) {
-        const quote = normalized[moduleSpecifier.getStart(sourceFile)];
-        addEdit(
-          moduleSpecifier,
-          `${quote}${migrated}${quote}`,
-          'package import',
-        );
+        addPackageSpecifierEdit(moduleSpecifier, migrated);
       }
     }
 
@@ -2108,17 +2175,6 @@ function transformSourceContent(content, filePath) {
       sourceManualReviews.add(
         'TypeScript import-equals declarations require manual migration',
       );
-      return;
-    }
-
-    if (
-      ts.isCallExpression(node) &&
-      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-      node.arguments.length === 1 &&
-      ts.isStringLiteral(node.arguments[0]) &&
-      isGoldenLayoutPackageSpecifier(node.arguments[0].text)
-    ) {
-      sourceManualReviews.add('dynamic imports require manual migration');
       return;
     }
 
@@ -2231,6 +2287,7 @@ function transformSourceContent(content, filePath) {
 
     if (
       ts.isStringLiteral(node) &&
+      !isPackageSubpath(node.text) &&
       /(?<![A-Za-z0-9_])lm_goldenlayout(?![A-Za-z0-9_])/.test(node.text) &&
       !(
         (ts.isImportDeclaration(node.parent) ||
@@ -2253,6 +2310,13 @@ function transformSourceContent(content, filePath) {
         ts.isTemplateTail(node)) &&
       /(?<![A-Za-z0-9_])lm_goldenlayout(?![A-Za-z0-9_])/.test(node.text)
     ) {
+      const head =
+        ts.isTemplateMiddle(node) || ts.isTemplateTail(node)
+          ? node.parent.parent.head
+          : node;
+      if (isPackageSubpath(head.text)) {
+        return;
+      }
       addEdit(
         node,
         replaceTemplateSelectorLiteral(node, sourceFile),
@@ -2954,9 +3018,8 @@ function walk(entryPath, result, canonicalRoot) {
 
 function collectTextPackageManualReviews(content) {
   const manualReviews = new Set();
-  const packagePattern = /(['"])(golden-layout(?:\/[^'"]+)?)\1/g;
-  for (const match of content.matchAll(packagePattern)) {
-    const classification = classifyGoldenLayoutPackageSpecifier(match[2]);
+  for (const [, , quoted, , bare] of content.matchAll(textPackageSpecifier)) {
+    const classification = classifyGoldenLayoutPackageSpecifier(quoted ?? bare);
     if (classification.manualReview !== undefined) {
       manualReviews.add(classification.manualReview);
     }

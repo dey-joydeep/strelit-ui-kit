@@ -7,6 +7,14 @@
   stays ES2020, with support for the latest Chrome and Firefox, the latest two
   major releases of Edge, Safari, and iOS, and Firefox ESR.
 
+### Deprecated
+
+- The raw `strelit-ui-kit/dist/less/*` and `strelit-ui-kit/dist/scss/*`
+  stylesheet imports are deprecated and remain available throughout 2.x.
+  Migrate to the compiled base and theme CSS with `--strelit-*` custom
+  properties. See the [stylesheet migration guide](docs/migration/stylesheet-imports.md).
+  Removal requires maintainer approval for a future major release.
+
 ## 2.0.0
 
 ### Breaking changes

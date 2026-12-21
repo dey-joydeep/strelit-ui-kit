@@ -175,6 +175,10 @@ import 'strelit-ui-kit/dist/css/themes/strelit-dark-theme.css';
 
 Keep the JSR package and npm style asset versions aligned.
 
+The raw `dist/less/*` and `dist/scss/*` imports are deprecated and remain
+available throughout 2.x. The [stylesheet migration guide](docs/migration/stylesheet-imports.md)
+covers theme imports, variables and mixins.
+
 ## Notes
 
 - The original upstream license notices are preserved where required.

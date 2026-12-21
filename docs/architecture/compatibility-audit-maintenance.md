@@ -14,6 +14,13 @@ closability and browser-window closure is recorded in the
 [1.x to 2.0 migration guide](../migration/strelit-1-to-2.md#major-release-review).
 The Golden Layout inventories continue to map the existing API symbols.
 
+The 2.x stylesheet disposition is **preserve with deprecation** for the
+published Less and SCSS paths and **preserve** for the compiled base and five
+themes. The [stylesheet migration guide](../migration/stylesheet-imports.md)
+records the CSS replacements and manual conversions. Unknown stylesheet
+subpaths receive a manual-review diagnostic. The future removal review is
+tracked in [issue #76](https://github.com/dey-joydeep/strelit-ui-kit/issues/76).
+
 ## Inputs And Outputs
 
 The audit expects sibling source repositories described in `docs/architecture/v1-v2-compatibility-modernization-audit.md`. It reads source and API Extractor data from those baselines and writes the generated JSON inventories under `docs/architecture/generated/`.
