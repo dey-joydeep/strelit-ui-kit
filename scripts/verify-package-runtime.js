@@ -1,5 +1,6 @@
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
+const { createRequire } = require('node:module');
 const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
@@ -149,6 +150,44 @@ function verifyConsumer(consumerRoot, moduleKind) {
   );
 }
 
+function verifyStylesheetImports(consumerRoot, packageRoot) {
+  const resolveImport = createRequire(
+    path.join(consumerRoot, 'consumer.cjs'),
+  ).resolve;
+  const installedRoot = fs.realpathSync(packageRoot);
+  const verifyStylesheet = (subpath) => {
+    const specifier = `strelit-ui-kit/${subpath}`;
+    if (resolveImport(specifier) !== path.join(installedRoot, subpath)) {
+      throw new Error(
+        `Packed stylesheet import resolved outside its expected path: ${specifier}`,
+      );
+    }
+  };
+  for (const format of ['css', 'less', 'scss']) {
+    const stylesheetRoot = `dist/${format}`;
+    verifyStylesheet(`${stylesheetRoot}/strelit-base.${format}`);
+    if (format === 'scss') {
+      verifyStylesheet(`${stylesheetRoot}/themes/_strelit-icons.scss`);
+      verifyStylesheet(`${stylesheetRoot}/themes/_strelit-var-theme.scss`);
+      continue;
+    }
+    for (const theme of [
+      'borderless-dark',
+      'dark',
+      'light',
+      'soda',
+      'translucent',
+    ]) {
+      verifyStylesheet(
+        `${stylesheetRoot}/themes/strelit-${theme}-theme.${format}`,
+      );
+    }
+    if (format === 'less') {
+      verifyStylesheet(`${stylesheetRoot}/strelit-icons.less`);
+    }
+  }
+}
+
 async function verifyBrowserBundle(packageRoot) {
   const bundlePath = path.join(packageRoot, 'dist', 'iife', 'index.global.js');
   if (!fs.existsSync(bundlePath)) {
@@ -229,8 +268,9 @@ async function main(options = {}) {
 
     verifyConsumer(consumerRoot, 'require');
     verifyConsumer(consumerRoot, 'import');
+    verifyStylesheetImports(consumerRoot, packageRoot);
     process.stdout.write(
-      `Packed package runtime imports${options.verifyBrowser ? ' and browser global' : ''} passed.\n`,
+      `Packed package runtime and stylesheet imports${options.verifyBrowser ? ' and browser global' : ''} passed.\n`,
     );
   } finally {
     fs.rmSync(temporaryRoot, { recursive: true, force: true });

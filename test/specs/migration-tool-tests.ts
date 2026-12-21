@@ -442,6 +442,79 @@ new DefaultLayout();
     );
   });
 
+  it.each([
+    ['consumer.ts', 'dist/css/goldenlayout-missing-theme.css?inline#asset'],
+    ['consumer.css', 'src/css/themes/goldenlayout-dark-theme.less#asset'],
+    ['consumer.less', 'dist/less/internal/goldenlayout-dark-theme.less'],
+    ['consumer.scss', 'src/scss/themes/_goldenlayout-icons.scss?inline'],
+    ['consumer.html', 'dist/css/extra/goldenlayout-base.css'],
+    ['consumer.json', 'dist/less/goldenlayout-unknown.less'],
+  ])('preserves an unsupported style path in %s (%s)', (fileName, path) => {
+    const specifier = `golden-layout/${path}`;
+    const contentByFileName: Record<string, string> = {
+      'consumer.ts': `import '${specifier}';\n`,
+      'consumer.html': `<link rel="stylesheet" href="${specifier}">\n`,
+      'consumer.json': JSON.stringify({ stylesheet: specifier }),
+    };
+    const content = contentByFileName[fileName] ?? `@import "${specifier}";\n`;
+    const filePath = createFixture(content, fileName);
+
+    const output = migrate(filePath);
+
+    expect(readFileSync(filePath, 'utf8')).toBe(content);
+    expect(output).toContain(
+      'unsupported Golden Layout stylesheet import requires manual migration',
+    );
+  });
+
+  it('preserves the full suffix and produces no further stylesheet edits', () => {
+    const filePath = createFixture(
+      '@import "golden-layout/src/less/themes/goldenlayout-soda-theme.less?asset=base.css#section";\n',
+      'consumer.less',
+    );
+
+    migrate(filePath);
+    const migrated = readFileSync(filePath, 'utf8');
+    expect(migrated).toBe(
+      '@import "strelit-ui-kit/dist/less/themes/strelit-soda-theme.less?asset=base.css#section";\n',
+    );
+    expect(migrate(filePath)).toContain('Updated 0 file(s).');
+    expect(readFileSync(filePath, 'utf8')).toBe(migrated);
+  });
+
+  it('renames text selectors without changing supported or unsupported style fragments', () => {
+    const supported =
+      'golden-layout/dist/css/goldenlayout-base.css#lm_goldenlayout';
+    const unsupported =
+      'golden-layout/dist/css/goldenlayout-other-theme.css#lm_goldenlayout';
+    const filePath = createFixture(
+      `@import '${supported}';\n@import '${unsupported}';\n.lm_goldenlayout {}\n`,
+      'consumer.css',
+    );
+    const expected = `@import 'strelit-ui-kit/dist/css/strelit-base.css#lm_goldenlayout';\n@import '${unsupported}';\n.lm_strelit {}\n`;
+
+    expect(migrate(filePath)).toContain('unsupported Golden Layout stylesheet');
+    expect(readFileSync(filePath, 'utf8')).toBe(expected);
+    expect(migrate(filePath)).toContain('Updated 0 file(s).');
+    expect(readFileSync(filePath, 'utf8')).toBe(expected);
+  });
+
+  it('preserves the original spelling of escaped resource suffixes in source', () => {
+    const text = String.raw`import 'golden-layout/dist/css/goldenlayout-base.css?quote=\u0027#lm_goldenlayout';
+require("golden-layout/dist/css/goldenlayout-base.css\x3Fquote=\"#lm_goldenlayout");
+`;
+    const filePath = createFixture(text);
+    const expected = text.replaceAll(
+      'golden-layout/dist/css/goldenlayout-base.css',
+      'strelit-ui-kit/dist/css/strelit-base.css',
+    );
+
+    migrate(filePath);
+    expect(readFileSync(filePath, 'utf8')).toBe(expected);
+    expect(migrate(filePath)).toContain('Updated 0 file(s).');
+    expect(readFileSync(filePath, 'utf8')).toBe(expected);
+  });
+
   it('collapses supported JS entries and preserves unsupported deep imports', () => {
     const filePath = createFixture(`
 import GoldenLayout from 'golden-layout/dist/esm/index.js';

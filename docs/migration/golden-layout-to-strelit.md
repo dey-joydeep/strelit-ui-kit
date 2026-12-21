@@ -31,7 +31,7 @@ The tool currently rewrites:
 
 - package name `golden-layout` -> `strelit-ui-kit`
 - published JavaScript entries such as `dist/index.js` and `dist/esm/index.js` -> the Strelit package root
-- published CSS, Less, and supported Sass paths -> their exported Strelit style paths, preserving query and hash suffixes
+- known CSS, Less, and Sass paths -> their exported Strelit style paths, preserving query and hash suffixes
 - class name `GoldenLayout` -> `StrelitLayout`
 - branded root selector `lm_goldenlayout` -> `lm_strelit`
 - legacy type names `ItemContainer` -> `ComponentContainer`
@@ -46,6 +46,12 @@ The tool currently rewrites:
 The migration is idempotent: running it again on migrated input makes no further changes.
 
 Package-path migration is allowlist-based. Unsupported internal or unknown package subpaths are left unchanged and reported for manual review; the tool never invents a matching Strelit deep path. Namespace imports, dynamic imports, TypeScript import-equals declarations, and unavailable Sass themes are also preserved until a developer resolves their diagnostic. Bindings owned by a preserved import are excluded from later identifier, dotted-API, and receiver-method rewrites.
+
+In Strelit 2.x, the tool keeps known Less and Sass base imports in their
+original stylesheet format so that preprocessor customizations can still
+compile. Use the [stylesheet migration guide](./stylesheet-imports.md) to
+convert them to compiled CSS. Review unsupported styles and helpers in the
+context of the application's own build.
 
 HTML and non-layout JSON receive only bounded package-specifier and branded-selector replacements. Embedded source APIs are left unchanged and reported rather than being rewritten as unparsed text. JavaScript or TypeScript files with syntax errors are likewise preserved for manual migration.
 
