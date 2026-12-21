@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (2.x)
+
+- The npm package has zero runtime dependencies. Existing CJS, ESM, and browser
+  script consumers can use the same imports and global. The JavaScript target
+  stays ES2020, with support for the latest Chrome and Firefox, the latest two
+  major releases of Edge, Safari, and iOS, and Firefox ESR.
+
 ## 2.0.0
 
 ### Breaking changes

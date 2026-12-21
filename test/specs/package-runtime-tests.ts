@@ -1,6 +1,12 @@
 // @vitest-environment node
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve, win32 } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -22,6 +28,7 @@ interface PackageRuntimeModule {
   ): string;
   parsePackOutput(output: string): Array<{ filename: string }>;
   verifyBrowserBundle(packageRoot: string): Promise<void>;
+  verifyRuntimeDependencies(packageRoot: string): void;
 }
 
 interface VerifyOrderedModule {
@@ -80,6 +87,55 @@ describe('package runtime verification', () => {
       await expect(
         packageRuntime.verifyBrowserBundle(packageRoot),
       ).rejects.toThrow('Packed browser bundle is missing');
+    } finally {
+      rmSync(packageRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('checks the packed manifest and JavaScript for runtime dependencies', () => {
+    const packageRoot = mkdtempSync(join(tmpdir(), 'strelit-runtime-deps-'));
+    const dist = join(packageRoot, 'dist');
+    const manifest = join(packageRoot, 'package.json');
+
+    try {
+      mkdirSync(dist);
+      for (const field of [
+        'dependencies',
+        'optionalDependencies',
+        'peerDependencies',
+      ]) {
+        writeFileSync(
+          manifest,
+          JSON.stringify({ [field]: { tslib: '^2.8.1' } }),
+        );
+        expect(() =>
+          packageRuntime.verifyRuntimeDependencies(packageRoot),
+        ).toThrow(`Packed package declares ${field}: tslib`);
+      }
+
+      writeFileSync(manifest, '{}');
+      for (const [filename, source] of [
+        ['index.cjs', "require('tslib');"],
+        ['index.mjs', "export * from 'tslib/modules/index.js';"],
+        ['index.global.js', "(() => { void import('tslib'); })();"],
+        ['lazy.mjs', "export const load = () => __require('tslib');"],
+        [
+          'lazy.global.js',
+          "(() => () => __require2('tslib/modules/index.js'))();",
+        ],
+      ] as const) {
+        const file = join(dist, filename);
+        writeFileSync(file, source);
+        expect(() =>
+          packageRuntime.verifyRuntimeDependencies(packageRoot),
+        ).toThrow('Packed JavaScript imports tslib');
+        rmSync(file);
+      }
+
+      writeFileSync(join(dist, 'index.js'), '// tslib is not required\n');
+      expect(() =>
+        packageRuntime.verifyRuntimeDependencies(packageRoot),
+      ).not.toThrow();
     } finally {
       rmSync(packageRoot, { recursive: true, force: true });
     }

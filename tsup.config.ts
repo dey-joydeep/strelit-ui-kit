@@ -5,7 +5,6 @@ const shared = {
   clean: false,
   dts: false,
   entry: ['src/index.ts'],
-  external: ['tslib'],
   minify: false,
   skipNodeModulesBundle: true,
   sourcemap: true,
