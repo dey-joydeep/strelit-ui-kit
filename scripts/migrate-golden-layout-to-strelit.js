@@ -188,7 +188,7 @@ const receiverDependentMethodNames = new Set([
 ]);
 
 const quotedPackageSpecifier =
-  /(['"])((?:golden-layout|strelit-ui-kit)(?:\/(?:\\[^\r\n]|(?!\1)[^\\\r\n])*)?)\1/g;
+  /(['"])((?:golden-layout|strelit-ui-kit)(?:\/(?:\\[\s\S]|(?!\1)[^\\])*)?)\1/g;
 const bareStylesheetUrl =
   /(\b[uU][rR][lL]\(\s*)((?:golden-layout|strelit-ui-kit)\/(?:dist|src)\/(?:css|less|scss)\/(?:\\[^\r\n]|[^\\'"()\s])+)(\s*\))/g;
 const textPackageSpecifier = new RegExp(
@@ -1243,10 +1243,18 @@ function classifyGoldenLayoutPackageSpecifier(specifier) {
     };
   }
 
-  const styleMatch = /^(?:dist|src)\/(css|less|scss)\/([^?#]*)([?#].*)?$/.exec(
-    relativePath,
-  );
+  const styleMatch =
+    /^(?:dist|src)\/(css|less|scss)\/([^?#]*)([?#][\s\S]*)?$/.exec(
+      relativePath,
+    );
   if (styleMatch !== null) {
+    if (/[\r\n]/.test(relativePath)) {
+      return {
+        migrated: specifier,
+        manualReview:
+          'multiline Golden Layout stylesheet import requires manual migration',
+      };
+    }
     const [, styleType, originalFile, suffix = ''] = styleMatch;
     const extension = `.${styleType}`;
     if (

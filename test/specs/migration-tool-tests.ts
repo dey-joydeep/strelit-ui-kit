@@ -515,6 +515,32 @@ require("golden-layout/dist/css/goldenlayout-base.css\x3Fquote=\"#lm_goldenlayou
     expect(readFileSync(filePath, 'utf8')).toBe(expected);
   });
 
+  it.each([
+    ['consumer.css', '\\\n'],
+    ['consumer.less', '\\\r\n'],
+    ['consumer.html', '\n'],
+  ])(
+    'diagnoses and preserves a multiline stylesheet path in %s',
+    (fileName, continuation) => {
+      const path = `golden-layout/dist/css/goldenlayout-base.css?inline=${continuation}1#lm_goldenlayout`;
+      const importText = fileName.endsWith('.html')
+        ? `<link rel="stylesheet" href="${path}">\n<style>.lm_goldenlayout {}</style>\n`
+        : `@import "${path}";\n.lm_goldenlayout {}\n`;
+      const filePath = createFixture(importText, fileName);
+      const expected = importText.replace(
+        '.lm_goldenlayout {}',
+        '.lm_strelit {}',
+      );
+
+      expect(migrate(filePath)).toContain(
+        'multiline Golden Layout stylesheet import requires manual migration',
+      );
+      expect(readFileSync(filePath, 'utf8')).toBe(expected);
+      expect(migrate(filePath)).toContain('Updated 0 file(s).');
+      expect(readFileSync(filePath, 'utf8')).toBe(expected);
+    },
+  );
+
   it('migrates known bare CSS URLs and preserves unsupported ones and their suffixes', () => {
     const known =
       'golden-layout/dist/css/goldenlayout-base.css?inline#lm_goldenlayout';
