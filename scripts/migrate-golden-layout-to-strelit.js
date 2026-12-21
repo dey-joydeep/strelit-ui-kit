@@ -189,21 +189,30 @@ const receiverDependentMethodNames = new Set([
 
 const quotedPackageSpecifier =
   /(['"])((?:golden-layout|strelit-ui-kit)(?:\/(?:\\[^\r\n]|(?!\1)[^\\\r\n])*)?)\1/g;
+const bareStylesheetUrl =
+  /(\b[uU][rR][lL]\(\s*)((?:golden-layout|strelit-ui-kit)\/(?:dist|src)\/(?:css|less|scss)\/(?:\\[^\r\n]|[^\\'"()\s])+)(\s*\))/g;
+const textPackageSpecifier = new RegExp(
+  quotedPackageSpecifier.source + '|' + bareStylesheetUrl.source,
+  'g',
+);
 
 const textReplacements = [
   {
     name: 'package import',
-    pattern: quotedPackageSpecifier,
-    replacement: (_match, quote, specifier) =>
-      `${quote}${migratePackagePath(specifier)}${quote}`,
+    pattern: textPackageSpecifier,
+    replacement: (_match, quote, quoted, open, bare, close) =>
+      quote === undefined
+        ? `${open}${migratePackagePath(bare)}${close}`
+        : `${quote}${migratePackagePath(quoted)}${quote}`,
   },
   {
     name: 'branded root selector',
     pattern: new RegExp(
-      quotedPackageSpecifier.source + '|\\blm_goldenlayout\\b',
+      textPackageSpecifier.source + '|\\blm_goldenlayout\\b',
       'g',
     ),
-    replacement: (match, quote) => (quote === undefined ? 'lm_strelit' : match),
+    replacement: (match) =>
+      match === 'lm_goldenlayout' ? 'lm_strelit' : match,
   },
 ];
 
@@ -619,15 +628,23 @@ function isDynamicRequireMember(node) {
   );
 }
 
-function getStaticDynamicImportSpecifier(node) {
+function getDynamicImportSpecifierPrefix(node) {
   const expression = ts.isAwaitExpression(node) ? node.expression : node;
   if (
     ts.isCallExpression(expression) &&
     expression.expression.kind === ts.SyntaxKind.ImportKeyword &&
-    expression.arguments.length === 1 &&
-    ts.isStringLiteral(expression.arguments[0])
+    expression.arguments.length > 0
   ) {
-    return expression.arguments[0].text;
+    let specifier = expression.arguments[0];
+    while (ts.isParenthesizedExpression(specifier)) {
+      specifier = specifier.expression;
+    }
+    if (ts.isStringLiteralLike(specifier)) {
+      return specifier.text;
+    }
+    if (ts.isTemplateExpression(specifier)) {
+      return specifier.head.text;
+    }
   }
   return undefined;
 }
@@ -826,7 +843,7 @@ function collectManualOnlySourceContext(sourceFile) {
       const dynamicImportSpecifier =
         node.initializer === undefined
           ? undefined
-          : getStaticDynamicImportSpecifier(node.initializer);
+          : getDynamicImportSpecifierPrefix(node.initializer);
       if (
         requireSpecifier !== undefined &&
         isManualOnlyGoldenLayoutSpecifier(requireSpecifier)
@@ -874,7 +891,7 @@ function collectManualOnlySourceContext(sourceFile) {
       );
       return;
     }
-    const dynamicImportSpecifier = getStaticDynamicImportSpecifier(node);
+    const dynamicImportSpecifier = getDynamicImportSpecifierPrefix(node);
     if (
       dynamicImportSpecifier !== undefined &&
       isGoldenLayoutPackageSpecifier(dynamicImportSpecifier)
@@ -1181,6 +1198,12 @@ function isGoldenLayoutPackageOrJsEntrySpecifier(specifier) {
 function isGoldenLayoutPackageSpecifier(specifier) {
   return (
     specifier === 'golden-layout' || specifier.startsWith('golden-layout/')
+  );
+}
+
+function isPackageSubpath(text) {
+  return (
+    text.startsWith('golden-layout/') || text.startsWith('strelit-ui-kit/')
   );
 }
 
@@ -2149,17 +2172,6 @@ function transformSourceContent(content, filePath) {
 
     if (
       ts.isCallExpression(node) &&
-      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-      node.arguments.length === 1 &&
-      ts.isStringLiteral(node.arguments[0]) &&
-      isGoldenLayoutPackageSpecifier(node.arguments[0].text)
-    ) {
-      sourceManualReviews.add('dynamic imports require manual migration');
-      return;
-    }
-
-    if (
-      ts.isCallExpression(node) &&
       ts.isPropertyAccessExpression(node.expression) &&
       receiverDependentMethodNames.has(node.expression.name.text)
     ) {
@@ -2267,8 +2279,7 @@ function transformSourceContent(content, filePath) {
 
     if (
       ts.isStringLiteral(node) &&
-      !node.text.startsWith('golden-layout/') &&
-      !node.text.startsWith('strelit-ui-kit/') &&
+      !isPackageSubpath(node.text) &&
       /(?<![A-Za-z0-9_])lm_goldenlayout(?![A-Za-z0-9_])/.test(node.text) &&
       !(
         (ts.isImportDeclaration(node.parent) ||
@@ -2291,6 +2302,13 @@ function transformSourceContent(content, filePath) {
         ts.isTemplateTail(node)) &&
       /(?<![A-Za-z0-9_])lm_goldenlayout(?![A-Za-z0-9_])/.test(node.text)
     ) {
+      const head =
+        ts.isTemplateMiddle(node) || ts.isTemplateTail(node)
+          ? node.parent.parent.head
+          : node;
+      if (isPackageSubpath(head.text)) {
+        return;
+      }
       addEdit(
         node,
         replaceTemplateSelectorLiteral(node, sourceFile),
@@ -2992,8 +3010,8 @@ function walk(entryPath, result, canonicalRoot) {
 
 function collectTextPackageManualReviews(content) {
   const manualReviews = new Set();
-  for (const match of content.matchAll(quotedPackageSpecifier)) {
-    const classification = classifyGoldenLayoutPackageSpecifier(match[2]);
+  for (const [, , quoted, , bare] of content.matchAll(textPackageSpecifier)) {
+    const classification = classifyGoldenLayoutPackageSpecifier(quoted ?? bare);
     if (classification.manualReview !== undefined) {
       manualReviews.add(classification.manualReview);
     }

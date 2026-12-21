@@ -515,6 +515,61 @@ require("golden-layout/dist/css/goldenlayout-base.css\x3Fquote=\"#lm_goldenlayou
     expect(readFileSync(filePath, 'utf8')).toBe(expected);
   });
 
+  it('migrates known bare CSS URLs and preserves unsupported ones and their suffixes', () => {
+    const known =
+      'golden-layout/dist/css/goldenlayout-base.css?inline#lm_goldenlayout';
+    const unknown =
+      'golden-layout/dist/css/goldenlayout-unknown-theme.css#lm_goldenlayout';
+    const content = `@import URL( ${known} ) screen;\n@import url(${unknown});\n.lm_goldenlayout {}\n`;
+    const filePath = createFixture(content, 'consumer.css');
+    const expected = content
+      .replace(
+        known,
+        'strelit-ui-kit/dist/css/strelit-base.css?inline#lm_goldenlayout',
+      )
+      .replace('.lm_goldenlayout {}', '.lm_strelit {}');
+
+    expect(migrate(filePath)).toContain('unsupported Golden Layout stylesheet');
+    expect(readFileSync(filePath, 'utf8')).toBe(expected);
+    expect(migrate(filePath)).toContain('Updated 0 file(s).');
+    expect(readFileSync(filePath, 'utf8')).toBe(expected);
+  });
+
+  it.each([
+    'void import(`golden-layout/dist/css/goldenlayout-base.css#lm_goldenlayout`);',
+    'void import(`golden-layout/dist/css/goldenlayout-${theme}-theme.css#lm_goldenlayout`);',
+    'void import(`golden-layout/dist/css/goldenlayout-base.css#lm_goldenlayout`, { with: { type: "css" } });',
+    'void import("golden-layout/dist/css/goldenlayout-base.css#lm_goldenlayout", { with: { type: "css" } });',
+    'void import((`golden-layout/dist/css/goldenlayout-base.css#lm_goldenlayout`));',
+  ])(
+    'leaves dynamic stylesheet module expressions for review (%s)',
+    (statement) => {
+      const filePath = createFixture(
+        `${statement}\nconst selector = ".lm_goldenlayout";\n`,
+      );
+
+      expect(migrate(filePath)).toContain(
+        'dynamic imports require manual migration',
+      );
+      expect(readFileSync(filePath, 'utf8')).toBe(
+        `${statement}\nconst selector = ".lm_strelit";\n`,
+      );
+    },
+  );
+
+  it('preserves package URL fragments in source templates outside import calls', () => {
+    const url =
+      'const path = `strelit-ui-kit/dist/css/themes/strelit-${theme}-theme.css#lm_goldenlayout`;';
+    const filePath = createFixture(
+      `${url}\nconst selector = \`#workspace .lm_goldenlayout\`;\n`,
+    );
+
+    migrate(filePath);
+    expect(readFileSync(filePath, 'utf8')).toBe(
+      `${url}\nconst selector = \`#workspace .lm_strelit\`;\n`,
+    );
+  });
+
   it('collapses supported JS entries and preserves unsupported deep imports', () => {
     const filePath = createFixture(`
 import GoldenLayout from 'golden-layout/dist/esm/index.js';
