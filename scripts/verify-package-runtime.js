@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const ts = require('typescript');
 const { npmCommand } = require('./npm-command.js');
 
 const repoRoot = path.resolve(__dirname, '..');
@@ -62,6 +63,70 @@ function parsePackOutput(output) {
   throw new Error('npm pack did not produce a valid JSON package result.');
 }
 
+function importsTslib(node) {
+  let specifier;
+  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+    specifier = node.moduleSpecifier;
+  } else if (ts.isCallExpression(node)) {
+    const { expression } = node;
+    if (
+      expression.kind === ts.SyntaxKind.ImportKeyword ||
+      (ts.isIdentifier(expression) &&
+        /^(?:require|__require\d*)$/u.test(expression.text))
+    ) {
+      specifier = node.arguments[0];
+    }
+  }
+
+  if (
+    specifier !== undefined &&
+    ts.isStringLiteralLike(specifier) &&
+    (specifier.text === 'tslib' || specifier.text.startsWith('tslib/'))
+  ) {
+    return true;
+  }
+  return ts.forEachChild(node, importsTslib);
+}
+
+function verifyRuntimeDependencies(packageRoot) {
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8'),
+  );
+  for (const field of [
+    'dependencies',
+    'optionalDependencies',
+    'peerDependencies',
+  ]) {
+    const names = Object.keys(manifest[field] ?? {});
+    if (names.length > 0) {
+      throw new Error(`Packed package declares ${field}: ${names.join(', ')}`);
+    }
+  }
+
+  for (const entry of fs.readdirSync(path.join(packageRoot, 'dist'), {
+    recursive: true,
+    withFileTypes: true,
+  })) {
+    if (
+      !entry.isFile() ||
+      !['.js', '.mjs', '.cjs'].includes(path.extname(entry.name))
+    ) {
+      continue;
+    }
+    const file = path.join(entry.parentPath, entry.name);
+    const source = ts.createSourceFile(
+      file,
+      fs.readFileSync(file, 'utf8'),
+      ts.ScriptTarget.ES2020,
+    );
+    if (importsTslib(source)) {
+      throw new Error(
+        `Packed JavaScript imports tslib: ${path.relative(packageRoot, file)}`,
+      );
+    }
+  }
+}
+
 function verifyConsumer(consumerRoot, moduleKind) {
   const extension = moduleKind === 'require' ? 'cjs' : 'mjs';
   const source =
@@ -77,7 +142,11 @@ function verifyConsumer(consumerRoot, moduleKind) {
     consumerPath,
     `${source}if (typeof packageApi.StrelitLayout !== 'function') throw new Error('StrelitLayout export is unavailable');\nif (Object.keys(packageApi).length < 1) throw new Error('Package API is empty');\n${browserBundleResolution}`,
   );
-  run(process.execPath, [consumerPath], consumerRoot);
+  run(
+    process.execPath,
+    ['--no-global-search-paths', consumerPath],
+    consumerRoot,
+  );
 }
 
 async function verifyBrowserBundle(packageRoot) {
@@ -151,18 +220,12 @@ async function main(options = {}) {
     const consumerRoot = path.join(temporaryRoot, 'consumer');
     const modulesRoot = path.join(consumerRoot, 'node_modules');
     fs.mkdirSync(modulesRoot, { recursive: true });
-    fs.renameSync(
-      path.join(extractedRoot, 'package'),
-      path.join(modulesRoot, packageJson.name),
-    );
+    const packageRoot = path.join(modulesRoot, packageJson.name);
+    fs.renameSync(path.join(extractedRoot, 'package'), packageRoot);
+    verifyRuntimeDependencies(packageRoot);
     if (options.verifyBrowser) {
-      await verifyBrowserBundle(path.join(modulesRoot, packageJson.name));
+      await verifyBrowserBundle(packageRoot);
     }
-    fs.cpSync(
-      path.join(repoRoot, 'node_modules', 'tslib'),
-      path.join(modulesRoot, 'tslib'),
-      { recursive: true },
-    );
 
     verifyConsumer(consumerRoot, 'require');
     verifyConsumer(consumerRoot, 'import');
@@ -188,4 +251,5 @@ module.exports = {
   run,
   verifyBrowserBundle,
   verifyConsumer,
+  verifyRuntimeDependencies,
 };
