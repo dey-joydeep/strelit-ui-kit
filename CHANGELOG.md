@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased (2.x)
+## 2.1.0
+
+### Features
+
+- The API Workbench has a searchable command palette. Open it with
+  `Cmd+K` on macOS, `Ctrl+K` on other platforms, or the sidebar button.
+
+### Packaging
 
 - The npm package has zero runtime dependencies. Existing CJS, ESM, and browser
   script consumers can use the same imports and global. The JavaScript target
@@ -12,8 +19,14 @@
 - The raw `strelit-ui-kit/dist/less/*` and `strelit-ui-kit/dist/scss/*`
   stylesheet imports are deprecated and remain available throughout 2.x.
   Migrate to the compiled base and theme CSS with `--strelit-*` custom
-  properties. See the [stylesheet migration guide](docs/migration/stylesheet-imports.md).
+  properties. See the [stylesheet migration guide](https://github.com/dey-joydeep/strelit-ui-kit/blob/main/docs/migration/stylesheet-imports.md).
   Removal requires maintainer approval for a future major release.
+
+### Migration
+
+- The Golden Layout migration tool rewrites known stylesheet imports to assets
+  that ship in the npm package, preserves query and hash suffixes, and reports
+  unsupported imports for manual review.
 
 ## 2.0.0
 
