@@ -150,12 +150,14 @@ async function main() {
     'Run the command from the artifact directory with a version and commit.',
   );
   const [command, version, commit] = process.argv.slice(2);
-  assert.equal(
-    version,
-    npmManifest.version,
-    'Version differs from the checked-out package.',
-  );
-  const files = releaseFiles(npmManifest.version);
+  if (command !== 'verify' && command !== 'npm-approved') {
+    assert.equal(
+      version,
+      npmManifest.version,
+      'Version differs from the checked-out package.',
+    );
+  }
+  const files = releaseFiles(version);
   assert.match(commit, /^[a-f0-9]{40}$/, 'Supply a full Git commit SHA.');
   const manifestPath = 'candidate.json';
   const checksumPath = 'SHA256SUMS.txt';

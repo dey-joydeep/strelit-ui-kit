@@ -219,3 +219,79 @@ void test('only explicit stage dispatch on main can reach write jobs', () => {
     assert.ok(commands.indexOf('npm-approved') < commands.indexOf(write));
   }
 });
+
+void test('resumes only a sealed stage whose downstream job stopped at npm approval', async () => {
+  const { resumeApproved } = require('../../scripts/resume-kit-release');
+  const base = {
+    databaseId: 1,
+    displayTitle: 'Kit release / stage / 2.2.0',
+    status: 'completed',
+    conclusion: 'failure',
+    headSha: 'a'.repeat(40),
+  };
+  const staged = { name: 'stage-npm', conclusion: 'success' };
+  const jsr = {
+    name: 'publish-jsr',
+    conclusion: 'failure',
+    steps: [
+      {
+        name: 'Require the exact public npm tarball',
+        conclusion: 'failure',
+      },
+    ],
+  };
+  let publicNpm = false;
+  const approvals = [];
+  const reruns = [];
+  const jobsByRun = new Map([
+    [1, [staged, jsr]],
+    [2, [{ ...staged, conclusion: 'failure' }, jsr]],
+    [
+      3,
+      [
+        staged,
+        {
+          ...jsr,
+          steps: [
+            {
+              name: 'Publish the checked-out source to JSR',
+              conclusion: 'failure',
+            },
+          ],
+        },
+      ],
+    ],
+  ]);
+  const dependencies = {
+    getJobs: (id) => jobsByRun.get(id),
+    approved: async (run, version) => {
+      approvals.push([run.databaseId, version]);
+      return publicNpm;
+    },
+    rerun: (id) => reruns.push(id),
+  };
+  const runs = [
+    { ...base, databaseId: 2 },
+    { ...base, databaseId: 3 },
+    { ...base, databaseId: 4, displayTitle: 'Kit release / verify / 2.2.0' },
+    { ...base, databaseId: 5, status: 'in_progress' },
+    base,
+  ];
+  assert.equal(await resumeApproved(runs, dependencies), undefined);
+  assert.deepEqual(approvals, [[1, '2.2.0']]);
+  assert.deepEqual(reruns, []);
+  publicNpm = true;
+  assert.equal(await resumeApproved(runs, dependencies), 1);
+  assert.deepEqual(reruns, [1]);
+
+  await assert.rejects(
+    resumeApproved([base], {
+      ...dependencies,
+      approved: async () => {
+        throw new Error('Public tarball mismatch');
+      },
+    }),
+    /tarball mismatch/,
+  );
+  assert.deepEqual(reruns, [1]);
+});
