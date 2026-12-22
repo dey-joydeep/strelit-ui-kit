@@ -1,6 +1,6 @@
 {
   "name": "strelit-ui-kit",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Strelit UI layout workspace toolkit",
   "keywords": [
     "docking",
@@ -51,7 +51,10 @@
     "sonarqube-scanner": {
       "adm-zip": "0.6.1",
       "node-forge": "^1.4.4"
-    }
+    },
+    "semver@7": "^7.8.6",
+    "parse5@8": "^8.1.1",
+    "probe-image-size@7": "^7.5.0"
   },
   "scripts": {
     "prepare": "node ./scripts/install-git-hooks.js",

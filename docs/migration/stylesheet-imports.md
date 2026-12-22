@@ -1,7 +1,7 @@
 # Migrate raw stylesheet imports to compiled CSS
 
 Strelit UI Kit deprecates `strelit-ui-kit/dist/less/*` and
-`strelit-ui-kit/dist/scss/*` in 2.x. Both paths remain available throughout
+`strelit-ui-kit/dist/scss/*` in 2.1.0. Both paths remain available throughout
 2.x. Removal requires maintainer approval for a future major release.
 
 ## Load the base and a theme
