@@ -1,4 +1,5 @@
 name: Kit release
+run-name: Kit release / ${{ inputs.mode }} / ${{ inputs.version }}
 
 on:
   pull_request:
@@ -129,7 +130,7 @@ jobs:
           npm install --global npm@11.21.3
           test "$(npm config get tag)" = latest
           npm stage publish "$RUNNER_TEMP/kit-release/strelit-ui-kit-$VERSION.tgz" --ignore-scripts
-          echo "Approve the staged package on npmjs.com, then rerun failed jobs." >> "$GITHUB_STEP_SUMMARY"
+          echo "Approve the staged package on npmjs.com. The scheduled continuation verifies it and resumes this run." >> "$GITHUB_STEP_SUMMARY"
 
   publish-jsr:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'stage'
@@ -208,7 +209,11 @@ jobs:
           release="$(lookup_release)"
           if [[ -z "$release" ]]; then
             gh release create "$tag" --verify-tag --draft --title "Strelit UI Kit $VERSION" --notes-file release-notes.md
-            release="$(lookup_release)"
+            for attempt in 1 2 3; do
+              release="$(lookup_release)"
+              [[ -n "$release" ]] && break
+              sleep "$attempt"
+            done
           fi
           release_id="$(jq -er .id <<< "$release")"
           test "$(jq -r .body <<< "$release")" = "$(cat release-notes.md)" || {
