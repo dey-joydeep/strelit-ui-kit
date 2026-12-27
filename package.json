@@ -50,6 +50,7 @@
     "minimatch": "^11.0.10",
     "sonarqube-scanner": {
       "adm-zip": "0.6.1",
+      "axios": "^1.22.0",
       "node-forge": "^1.4.4"
     },
     "semver@7": "^7.8.6",

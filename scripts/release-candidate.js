@@ -38,13 +38,30 @@ function releaseNotes(changelog, version) {
   return notes + '\n';
 }
 
+function artifactPath(name, root = process.cwd()) {
+  assert.ok(
+    typeof name === 'string' && name === path.basename(name),
+    'Release artifact name must be a plain file name: ' + name,
+  );
+  const base = path.resolve(root);
+  const resolved = path.resolve(base, name);
+  const relative = path.relative(base, resolved);
+  assert.ok(
+    relative && !relative.startsWith('..') && !path.isAbsolute(relative),
+    'Release artifact escapes the artifact directory: ' + name,
+  );
+  return resolved;
+}
+
 function sha256(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
 function checksums(files) {
   return [files.tarball, files.zip]
-    .map((file) => sha256(readFileSync(file)) + '  ' + file + '\n')
+    .map(
+      (file) => sha256(readFileSync(artifactPath(file))) + '  ' + file + '\n',
+    )
     .join('');
 }
 
@@ -206,7 +223,10 @@ async function main() {
         'Release notes digest differs.',
       );
       if (command === 'npm-approved') {
-        await requireApprovedNpm(version, readFileSync(files.tarball));
+        await requireApprovedNpm(
+          version,
+          readFileSync(artifactPath(files.tarball)),
+        );
       }
       break;
     }
@@ -232,6 +252,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  artifactPath,
   checkManifests,
   releaseFiles,
   releaseNotes,

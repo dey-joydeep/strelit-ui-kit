@@ -6,6 +6,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const { parse } = require('yaml');
 const {
+  artifactPath,
   checkManifests,
   releaseFiles,
   releaseNotes,
@@ -294,4 +295,23 @@ void test('resumes only a sealed stage whose downstream job stopped at npm appro
     /tarball mismatch/,
   );
   assert.deepEqual(reruns, [1]);
+});
+
+void test('contains release artifact paths in the artifact directory', () => {
+  const root = path.resolve(os.tmpdir(), 'strelit-artifacts');
+  assert.equal(
+    artifactPath('strelit-ui-kit-2.1.0.tgz', root),
+    path.join(root, 'strelit-ui-kit-2.1.0.tgz'),
+  );
+  for (const invalid of [
+    '../outside.tgz',
+    '..',
+    '.',
+    '',
+    'nested/file.tgz',
+    'nested\\\\file.tgz',
+    path.resolve(root, 'file.tgz'),
+  ]) {
+    assert.throws(() => artifactPath(invalid, root), /artifact/i);
+  }
 });
