@@ -299,17 +299,19 @@ void test('resumes only a sealed stage whose downstream job stopped at npm appro
 
 void test('contains release artifact paths in the artifact directory', () => {
   const root = path.resolve(os.tmpdir(), 'strelit-artifacts');
-  assert.equal(
-    artifactPath('strelit-ui-kit-2.1.0.tgz', root),
-    path.join(root, 'strelit-ui-kit-2.1.0.tgz'),
-  );
+  for (const valid of ['strelit-ui-kit-2.1.0.tgz', '..foo.tgz']) {
+    assert.equal(artifactPath(valid, root), path.join(root, valid));
+  }
   for (const invalid of [
     '../outside.tgz',
     '..',
     '.',
     '',
     'nested/file.tgz',
+    'nested\\file.tgz',
     'nested\\\\file.tgz',
+    'bad\0.tgz',
+    'C:file.tgz',
     path.resolve(root, 'file.tgz'),
   ]) {
     assert.throws(() => artifactPath(invalid, root), /artifact/i);

@@ -40,14 +40,21 @@ function releaseNotes(changelog, version) {
 
 function artifactPath(name, root = process.cwd()) {
   assert.ok(
-    typeof name === 'string' && name === path.basename(name),
+    typeof name === 'string' &&
+      name !== '' &&
+      name !== '.' &&
+      name !== '..' &&
+      !name.includes('\0') &&
+      !/[\\/]/.test(name) &&
+      path.posix.basename(name) === name &&
+      path.win32.basename(name) === name,
     'Release artifact name must be a plain file name: ' + name,
   );
   const base = path.resolve(root);
   const resolved = path.resolve(base, name);
-  const relative = path.relative(base, resolved);
+  const prefix = base.endsWith(path.sep) ? base : base + path.sep;
   assert.ok(
-    relative && !relative.startsWith('..') && !path.isAbsolute(relative),
+    resolved.startsWith(prefix),
     'Release artifact escapes the artifact directory: ' + name,
   );
   return resolved;
