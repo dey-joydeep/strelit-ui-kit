@@ -126,7 +126,7 @@ $focusedTabBkgdColor: var(
 
 // Pane Header (container of Tabs for each pane)
 .lm_header {
-  height: 20px;
+  height: var(--strelit-header-height, 20px);
   user-select: none;
 
   .lm_controls {
@@ -142,7 +142,7 @@ $focusedTabBkgdColor: var(
     font-size: var(--strelit-tab-font-size, 12px);
     color: $singleTabContainerForeColor;
     background: $singleTablContainerBkgdColor;
-    margin-right: 2px;
+    margin-right: var(--strelit-tab-gap, 2px);
     padding-bottom: 2px;
     padding-top: 2px;
 

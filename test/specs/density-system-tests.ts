@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import autoprefixer from 'autoprefixer';
@@ -74,11 +74,7 @@ describe('Density system CSS tokens and theme compatibility', () => {
   it('defines all three density selectors and matching default/comfortable values in compiled base CSS', async () => {
     const compiled = await compileWithPostcss('src/less/strelit-base.less');
     expect(compiled.warnings()).toHaveLength(0);
-
-    const distPath = resolve('dist/css/strelit-base.css');
-    const css = existsSync(distPath)
-      ? readFileSync(distPath, 'utf8')
-      : compiled.css;
+    const css = compiled.css;
 
     const defaults = parseBlockTokens(css, /:where\(:root\)\s*\{([^}]*)\}/u);
     const byMode = new Map<DensityMode, Map<string, string>>();

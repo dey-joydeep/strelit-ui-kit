@@ -1,8 +1,23 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 const SCREENSHOT_DIR = resolve('.tmp/density-screenshots');
+
+const DENSITY_MODES = ['compact', 'comfortable', 'spacious'] as const;
+const EXPECTED_HEADER_HEIGHT = {
+  compact: 18,
+  comfortable: 20,
+  spacious: 32,
+} as const;
+
+const THEME_NAMES = [
+  'light',
+  'dark',
+  'borderless-dark',
+  'soda',
+  'translucent',
+] as const;
 
 interface DensityMetrics {
   headerHeight: number;
@@ -22,7 +37,7 @@ interface DensityMetrics {
   overlappingTabs: number;
   controlsOverlapsTabs: number;
   overflowingStacks: number;
-  rowMisaligned: boolean;
+  rowTopDiff: number;
 }
 
 test('applies compact, comfortable, and spacious density modes cleanly without clipping or overlap', async ({
@@ -155,18 +170,21 @@ test('applies compact, comfortable, and spacious density modes cleanly without c
         }
       }
 
-      const fntsTop = document
+      const fntsStack = document
         .querySelector('.lm_tab[title="Fnts 100"]')
-        ?.closest('.lm_stack')
-        ?.getBoundingClientRect().top;
-      const comp1Top = document
+        ?.closest('.lm_stack');
+      const comp1Stack = document
         .querySelector('.lm_tab[title="comp 1"]')
-        ?.closest('.lm_stack')
-        ?.getBoundingClientRect().top;
-      const rowMisaligned =
-        fntsTop !== undefined &&
-        comp1Top !== undefined &&
-        Math.abs(fntsTop - comp1Top) > 1;
+        ?.closest('.lm_stack');
+      if (!fntsStack || !comp1Stack) {
+        throw new Error(
+          'Expected both "Fnts 100" and "comp 1" stacks to be rendered',
+        );
+      }
+      const rowTopDiff = Math.abs(
+        fntsStack.getBoundingClientRect().top -
+          comp1Stack.getBoundingClientRect().top,
+      );
 
       return {
         headerHeight: header ? header.getBoundingClientRect().height : 0,
@@ -186,7 +204,7 @@ test('applies compact, comfortable, and spacious density modes cleanly without c
         overlappingTabs,
         controlsOverlapsTabs,
         overflowingStacks,
-        rowMisaligned,
+        rowTopDiff,
       };
     });
 
@@ -196,11 +214,12 @@ test('applies compact, comfortable, and spacious density modes cleanly without c
   expect(baseline.tabPaddingLeft).toBe(10);
   expect(baseline.tabPaddingRight).toBe(25);
   expect(baseline.dropdownTop).toBe(20);
+  expect(baseline.rowTopDiff).toBeLessThanOrEqual(1);
 
   mkdirSync(SCREENSHOT_DIR, { recursive: true });
   const results = new Map<string, DensityMetrics>();
 
-  for (const mode of ['compact', 'comfortable', 'spacious'] as const) {
+  for (const mode of DENSITY_MODES) {
     await page.evaluate((density) => {
       document.documentElement.setAttribute('data-strelit-density', density);
     }, mode);
@@ -227,7 +246,9 @@ test('applies compact, comfortable, and spacious density modes cleanly without c
       `${mode} tabs overlapping controls`,
     ).toBe(0);
     expect(metrics.overflowingStacks, `${mode} overflowing stacks`).toBe(0);
-    expect(metrics.rowMisaligned, `${mode} top row misaligned`).toBe(false);
+    expect(metrics.rowTopDiff, `${mode} top row alignment`).toBeLessThanOrEqual(
+      1,
+    );
 
     if (testInfo.project.name === 'chromium') {
       await page.screenshot({
@@ -272,4 +293,206 @@ test('applies compact, comfortable, and spacious density modes cleanly without c
   expect(restored.tabPaddingLeft).toBe(baseline.tabPaddingLeft);
   expect(restored.tabPaddingRight).toBe(baseline.tabPaddingRight);
   expect(restored.dropdownTop).toBe(baseline.dropdownTop);
+});
+
+test('cascades density tokens cleanly across all 5 compiled themes', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await expect(page.locator('.lm_tab').first()).toBeVisible();
+
+  const baseCss = readFileSync(resolve('dist/css/strelit-base.css'), 'utf8');
+
+  // Remove the Vite-injected Strelit base/theme styles so each theme loads cleanly
+  await page.evaluate(() => {
+    for (const styleEl of document.querySelectorAll('style')) {
+      const id = styleEl.getAttribute('data-vite-dev-id') ?? '';
+      if (
+        id.includes('strelit-base') ||
+        id.includes('strelit-light-theme') ||
+        styleEl.textContent?.includes('.lm_header')
+      ) {
+        styleEl.remove();
+      }
+    }
+  });
+
+  for (const theme of THEME_NAMES) {
+    const themeCss = readFileSync(
+      resolve(`dist/css/themes/strelit-${theme}-theme.css`),
+      'utf8',
+    );
+    await page.evaluate(
+      ({ base, themeText }) => {
+        document.getElementById('density-test-base')?.remove();
+        document.getElementById('density-test-theme')?.remove();
+        const b = document.createElement('style');
+        b.id = 'density-test-base';
+        b.textContent = base;
+        document.head.appendChild(b);
+        const t = document.createElement('style');
+        t.id = 'density-test-theme';
+        t.textContent = themeText;
+        document.head.appendChild(t);
+      },
+      { base: baseCss, themeText: themeCss },
+    );
+
+    for (const mode of DENSITY_MODES) {
+      await page.evaluate((density) => {
+        document.documentElement.setAttribute('data-strelit-density', density);
+      }, mode);
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolveFrame) => {
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => resolveFrame()),
+            );
+          }),
+      );
+
+      const check = await page.evaluate(() => {
+        const header = document.querySelector('.lm_stack .lm_header');
+        if (!header) {
+          throw new Error('Expected at least one stack header');
+        }
+        let controlsOverlapsTabs = 0;
+        let overflowingStacks = 0;
+        for (const stack of document.querySelectorAll('.lm_stack')) {
+          const sr = stack.getBoundingClientRect();
+          if (sr.width === 0 || sr.height === 0) continue;
+          const h = stack.querySelector(':scope > .lm_header');
+          const it = stack.querySelector(':scope > .lm_items');
+          if (!h || !it) continue;
+          const hr = h.getBoundingClientRect();
+          const ir = it.getBoundingClientRect();
+          if (hr.height + ir.height > sr.height + 1) {
+            overflowingStacks += 1;
+          }
+          const tabs = h.querySelector(':scope > .lm_tabs');
+          const controls = h.querySelector(':scope > .lm_controls');
+          if (tabs && controls) {
+            const ctr = controls.getBoundingClientRect();
+            const tabsRect = tabs.getBoundingClientRect();
+            if (
+              ctr.width > 0 &&
+              ctr.height > 0 &&
+              tabsRect.right > ctr.left + 1
+            ) {
+              controlsOverlapsTabs += 1;
+            }
+          }
+        }
+        return {
+          headerHeight: header.getBoundingClientRect().height,
+          controlsOverlapsTabs,
+          overflowingStacks,
+        };
+      });
+
+      expect(check.headerHeight, `${theme}/${mode} header height`).toBe(
+        EXPECTED_HEADER_HEIGHT[mode],
+      );
+      expect(
+        check.controlsOverlapsTabs,
+        `${theme}/${mode} tab/controls overlap`,
+      ).toBe(0);
+      expect(
+        check.overflowingStacks,
+        `${theme}/${mode} overflowing stacks`,
+      ).toBe(0);
+    }
+  }
+});
+
+test('aligns bottom, left, and right headers and dropdown offsets across densities', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await expect(page.locator('.lm_tab').first()).toBeVisible();
+  mkdirSync(SCREENSHOT_DIR, { recursive: true });
+
+  for (const position of ['bottom', 'left', 'right'] as const) {
+    await page.selectOption('#headerPositionSelect', position);
+    await expect(
+      page.locator(`#layoutContainer .lm_stack.lm_${position}`),
+    ).toHaveCount(5);
+
+    for (const mode of DENSITY_MODES) {
+      await page.evaluate((density) => {
+        document.documentElement.setAttribute('data-strelit-density', density);
+      }, mode);
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolveFrame) => {
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => resolveFrame()),
+            );
+          }),
+      );
+
+      const check = await page.evaluate((pos) => {
+        const num = (value: string) => Number.parseFloat(value);
+        const isSide = pos === 'left' || pos === 'right';
+        let overflowingStacks = 0;
+        let headerSizes: number[] = [];
+        let dropdownOffsets: number[] = [];
+
+        for (const stack of document.querySelectorAll('.lm_stack')) {
+          const sr = stack.getBoundingClientRect();
+          if (sr.width === 0 || sr.height === 0) continue;
+          const h = stack.querySelector(':scope > .lm_header');
+          const it = stack.querySelector(':scope > .lm_items');
+          if (!h || !it) continue;
+          const hr = h.getBoundingClientRect();
+          const ir = it.getBoundingClientRect();
+          if (isSide) {
+            headerSizes.push(hr.width);
+            if (hr.width + ir.width > sr.width + 1) {
+              overflowingStacks += 1;
+            }
+          } else {
+            headerSizes.push(hr.height);
+            if (hr.height + ir.height > sr.height + 1) {
+              overflowingStacks += 1;
+            }
+          }
+          const dd = h.querySelector('.lm_tabdropdown_list');
+          if (dd) {
+            const ds = getComputedStyle(dd);
+            dropdownOffsets.push(num(ds[pos]));
+          }
+        }
+        return { overflowingStacks, headerSizes, dropdownOffsets };
+      }, position);
+
+      const expected = EXPECTED_HEADER_HEIGHT[mode];
+      expect(
+        check.overflowingStacks,
+        `${position}/${mode} overflowing stacks`,
+      ).toBe(0);
+      expect(check.headerSizes.length).toBeGreaterThan(0);
+      for (const size of check.headerSizes) {
+        expect(size, `${position}/${mode} header size`).toBe(expected);
+      }
+      expect(check.dropdownOffsets.length).toBeGreaterThan(0);
+      for (const offset of check.dropdownOffsets) {
+        expect(offset, `${position}/${mode} dropdown ${position} offset`).toBe(
+          expected,
+        );
+      }
+
+      if (
+        testInfo.project.name === 'chromium' &&
+        mode === 'spacious' &&
+        (position === 'left' || position === 'bottom')
+      ) {
+        await page.screenshot({
+          path: resolve(SCREENSHOT_DIR, `spacious-${position}.png`),
+        });
+      }
+    }
+  }
 });

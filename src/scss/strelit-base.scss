@@ -347,7 +347,7 @@ $height6: 15px; // Appears 1 time
     .lm_tabdropdown_list {
       top: initial;
       right: initial;
-      left: 20px;
+      left: var(--strelit-header-height, 20px);
     }
   }
 }
@@ -371,7 +371,7 @@ $height6: 15px; // Appears 1 time
 
     .lm_tabdropdown_list {
       top: initial;
-      right: 20px;
+      right: var(--strelit-header-height, 20px);
     }
   }
 }
@@ -391,7 +391,7 @@ $height6: 15px; // Appears 1 time
 
     .lm_tabdropdown_list {
       top: initial;
-      bottom: 20px;
+      bottom: var(--strelit-header-height, 20px);
     }
   }
 }
@@ -543,8 +543,17 @@ $height6: 15px; // Appears 1 time
       flex-direction: row;
 
       > .lm_items {
+        flex: 1 1 0;
+        min-width: 0;
+        width: auto !important;
         top: 0;
         bottom: 0;
+
+        > .lm_item,
+        > .lm_item > .lm_content {
+          width: 100% !important;
+          height: 100% !important;
+        }
       }
     }
 
@@ -563,6 +572,32 @@ $height6: 15px; // Appears 1 time
     }
   }
 
+  .lm_dragProxy {
+    display: flex;
+    flex-direction: column;
+
+    > .lm_header {
+      flex: 0 0 var(--strelit-header-height, 20px);
+    }
+
+    > .lm_content {
+      flex: 1 1 0;
+      min-height: 0;
+      height: auto !important;
+    }
+
+    &.lm_left,
+    &.lm_right {
+      flex-direction: row;
+
+      > .lm_content {
+        min-width: 0;
+        width: auto !important;
+        height: 100% !important;
+      }
+    }
+  }
+
   .lm_header {
     display: flex;
     align-items: stretch;
@@ -572,7 +607,8 @@ $height6: 15px; // Appears 1 time
       position: static;
       flex: 1 1 auto;
       min-width: 0;
-      overflow: hidden;
+      overflow-x: clip;
+      overflow-y: visible;
     }
 
     .lm_controls {
