@@ -79,20 +79,22 @@
 
 // Separator line (handle to change pane size)
 .lm_splitter {
-  background: var(--strelit-splitter-bg, @color0);
+  --strelit-splitter-paint: var(--strelit-splitter-bg, @color0);
+  background: var(--strelit-splitter-paint);
   opacity: 0.001;
   transition: opacity 200ms ease;
 
   &:hover, // When hovered by mouse...
   &.lm_dragging {
-    background: var(--strelit-splitter-hover-bg, @color5);
+    --strelit-splitter-paint: var(--strelit-splitter-hover-bg, @color5);
+    background: var(--strelit-splitter-paint);
     opacity: var(--strelit-splitter-hover-opacity, 1);
   }
 }
 
 // Pane Header (container of Tabs for each pane)
 .lm_header {
-  height: 20px;
+  height: var(--strelit-header-height, 20px);
 
   // Single Tab container. A single Tab is set for each pane, a group of Tabs are contained in ".lm_header"
   .lm_tab {
@@ -100,7 +102,7 @@
     font-size: var(--strelit-tab-font-size, 12px);
     color: var(--strelit-tab-color, @color6);
     background: var(--strelit-tab-bg, @color7);
-    margin-right: 2px;
+    margin-right: var(--strelit-tab-gap, 2px);
     padding-bottom: 2px;
     padding-top: 2px;
 

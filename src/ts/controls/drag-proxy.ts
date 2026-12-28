@@ -17,6 +17,18 @@ const eventDispatchGuardSymbol = Symbol.for(
 );
 type EventDispatchGuard = (eventName: string) => boolean;
 
+const densityCustomProperties = [
+  '--strelit-header-height',
+  '--strelit-tab-height',
+  '--strelit-tab-font-size',
+  '--strelit-tab-padding-x',
+  '--strelit-tab-padding-right',
+  '--strelit-tab-gap',
+  '--strelit-control-size',
+  '--strelit-close-tab-size',
+  '--strelit-splitter-size',
+] as const;
+
 /**
  * This class creates a temporary container
  * for the component whilst it is being dragged
@@ -91,8 +103,8 @@ export class DragProxy extends EventEmitter {
       }
       this.detachComponentItem();
 
-      this.setDimensions();
       document.body.appendChild(this._element);
+      this.setDimensions();
       this.determineMinMaxXY();
       this._layoutManager.calculateItemAreas();
       this.setDropPosition(x, y);
@@ -195,9 +207,30 @@ export class DragProxy extends EventEmitter {
     }
     this._element.style.left = numberToPixels(initialX);
     this._element.style.top = numberToPixels(initialY);
+    this.copyDensityScope();
     tabElement.setAttribute('title', this._componentItem.title);
     titleElement.insertAdjacentText('afterbegin', this._componentItem.title);
     this._proxyContainerElement.appendChild(this._componentItem.element);
+  }
+
+  private copyDensityScope(): void {
+    const densityHost = this._layoutManager.container.closest<HTMLElement>(
+      '[data-strelit-density]',
+    );
+    if (densityHost === null) {
+      return;
+    }
+    const density = densityHost.getAttribute('data-strelit-density');
+    if (density !== null) {
+      this._element.setAttribute('data-strelit-density', density);
+    }
+    const computedStyle = getComputedStyle(this._layoutManager.container);
+    for (const property of densityCustomProperties) {
+      const value = computedStyle.getPropertyValue(property).trim();
+      if (value !== '') {
+        this._element.style.setProperty(property, value);
+      }
+    }
   }
 
   private determineMinMaxXY(): void {
@@ -399,12 +432,28 @@ export class DragProxy extends EventEmitter {
       throw new Error('DragProxy.setDimensions: width and/or height undefined');
     }
 
-    const headerHeight =
+    let headerHeight =
       this._layoutManager.layoutConfig.header.show === false
         ? 0
         : dimensions.headerHeight;
     this._element.style.width = numberToPixels(width);
     this._element.style.height = numberToPixels(height);
+    if (
+      this._layoutManager.layoutConfig.header.show !== false &&
+      this._element.closest('[data-strelit-density]') !== null
+    ) {
+      const headerElement = this._element.querySelector<HTMLElement>(
+        `:scope > .${DomConstants.ClassName.Header}`,
+      );
+      if (headerElement !== null) {
+        const computedHeaderSize = Number.parseFloat(
+          getComputedStyle(headerElement)[this._sided ? 'width' : 'height'],
+        );
+        if (Number.isFinite(computedHeaderSize) && computedHeaderSize >= 0) {
+          headerHeight = computedHeaderSize;
+        }
+      }
+    }
     width = Math.max(0, width - (this._sided ? headerHeight : 0));
     height = Math.max(0, height - (!this._sided ? headerHeight : 0));
     this._proxyContainerElement.style.width = numberToPixels(width);
