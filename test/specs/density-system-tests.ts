@@ -140,4 +140,55 @@ describe('Density system CSS tokens and theme compatibility', () => {
       }
     }
   });
+
+  it('keeps SCSS base density tokens and var-theme aligned with LESS base', () => {
+    const lessBase = readFileSync(
+      resolve('src/less/strelit-base.less'),
+      'utf8',
+    );
+    const scssBase = readFileSync(
+      resolve('src/scss/strelit-base.scss'),
+      'utf8',
+    );
+    const scssVarTheme = readFileSync(
+      resolve('src/scss/themes/_strelit-var-theme.scss'),
+      'utf8',
+    );
+
+    const lessDefaults = parseBlockTokens(
+      lessBase,
+      /:where\(:root\)\s*\{([^}]*)\}/u,
+    );
+    const scssDefaults = parseBlockTokens(
+      scssBase,
+      /:where\(:root\)\s*\{([^}]*)\}/u,
+    );
+    for (const token of DENSITY_TOKENS) {
+      expect(scssDefaults.get(token), `scss default ${token}`).toBe(
+        lessDefaults.get(token),
+      );
+    }
+
+    for (const mode of DENSITY_MODES) {
+      const pattern = new RegExp(
+        `\\[data-strelit-density=['"]${mode}['"]\\]\\s*\\{([^}]*)\\}`,
+        'u',
+      );
+      const lessBlock = parseBlockTokens(lessBase, pattern);
+      const scssBlock = parseBlockTokens(scssBase, pattern);
+      for (const token of DENSITY_TOKENS) {
+        expect(scssBlock.get(token), `scss ${mode} ${token}`).toBe(
+          lessBlock.get(token),
+        );
+      }
+    }
+
+    expect(scssBase).toContain('[data-strelit-density]');
+    expect(scssVarTheme).toContain(
+      'height: var(--strelit-header-height, 20px);',
+    );
+    expect(scssVarTheme).toContain(
+      'margin-right: var(--strelit-tab-gap, 2px);',
+    );
+  });
 });

@@ -1,6 +1,25 @@
 import { mkdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
+import autoprefixer from 'autoprefixer';
+import postcss from 'postcss';
+
+const less = createRequire(resolve('package.json'))('less') as {
+  render: (
+    input: string,
+    opts?: { filename?: string },
+  ) => Promise<{ css: string }>;
+};
+
+async function compileLess(relativePath: string): Promise<string> {
+  const fullPath = resolve(relativePath);
+  const { css } = await less.render(readFileSync(fullPath, 'utf8'), {
+    filename: fullPath,
+  });
+  const result = await postcss([autoprefixer]).process(css, { from: fullPath });
+  return result.css;
+}
 
 const SCREENSHOT_DIR = resolve('.tmp/density-screenshots');
 
@@ -302,7 +321,7 @@ test('cascades density tokens cleanly across all 5 compiled themes', async ({
   await page.goto('/');
   await expect(page.locator('.lm_tab').first()).toBeVisible();
 
-  const baseCss = readFileSync(resolve('dist/css/strelit-base.css'), 'utf8');
+  const baseCss = await compileLess('src/less/strelit-base.less');
 
   // Remove the Vite-injected Strelit base/theme styles so each theme loads cleanly
   await page.evaluate(() => {
@@ -319,9 +338,8 @@ test('cascades density tokens cleanly across all 5 compiled themes', async ({
   });
 
   for (const theme of THEME_NAMES) {
-    const themeCss = readFileSync(
-      resolve(`dist/css/themes/strelit-${theme}-theme.css`),
-      'utf8',
+    const themeCss = await compileLess(
+      `src/less/themes/strelit-${theme}-theme.less`,
     );
     await page.evaluate(
       ({ base, themeText }) => {
@@ -416,9 +434,11 @@ test('aligns bottom, left, and right headers and dropdown offsets across densiti
 
   for (const position of ['bottom', 'left', 'right'] as const) {
     await page.selectOption('#headerPositionSelect', position);
-    await expect(
-      page.locator(`#layoutContainer .lm_stack.lm_${position}`),
-    ).toHaveCount(5);
+    if (position !== 'top') {
+      await expect(
+        page.locator(`#layoutContainer .lm_stack.lm_${position}`),
+      ).toHaveCount(5);
+    }
 
     for (const mode of DENSITY_MODES) {
       await page.evaluate((density) => {
@@ -560,21 +580,36 @@ test('aligns bottom, left, and right headers and dropdown offsets across densiti
   }
 });
 
-test('keeps drag proxy header and content aligned under compact and spacious densities', async ({
+test('keeps drag proxy header and content aligned across densities and orientations', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/');
-  await expect(page.locator('.lm_tab').first()).toBeVisible();
 
-  for (const mode of ['compact', 'spacious'] as const) {
+  const cases = [
+    { position: 'top', mode: 'compact' },
+    { position: 'top', mode: 'comfortable' },
+    { position: 'top', mode: 'spacious' },
+    { position: 'bottom', mode: 'spacious' },
+    { position: 'left', mode: 'spacious' },
+  ] as const;
+
+  for (const { position, mode } of cases) {
+    await page.goto('/');
+    await expect(page.locator('.lm_tab').first()).toBeVisible();
+    await page.selectOption('#headerPositionSelect', position);
+    if (position !== 'top') {
+      await expect(
+        page.locator(`#layoutContainer .lm_stack.lm_${position}`),
+      ).toHaveCount(5);
+    }
+
     await page.evaluate((density) => {
       document.documentElement.setAttribute('data-strelit-density', density);
     }, mode);
 
     const tab = page.locator('.lm_tab[title="Fnts 100"]');
     const box = await tab.boundingBox();
-    expect(box, `${mode} source tab bounds`).not.toBeNull();
+    expect(box, `${position}/${mode} source tab bounds`).not.toBeNull();
 
     const startX = box!.x + box!.width / 2;
     const startY = box!.y + box!.height / 2;
@@ -585,7 +620,7 @@ test('keeps drag proxy header and content aligned under compact and spacious den
     const proxy = page.locator('.lm_dragProxy');
     await expect(proxy).toBeVisible();
 
-    const proxyCheck = await page.evaluate(() => {
+    const proxyCheck = await page.evaluate((pos) => {
       const proxyEl = document.querySelector('.lm_dragProxy');
       const headerEl = proxyEl?.querySelector(':scope > .lm_header');
       const contentEl = proxyEl?.querySelector(':scope > .lm_content');
@@ -596,26 +631,58 @@ test('keeps drag proxy header and content aligned under compact and spacious den
       const hr = headerEl.getBoundingClientRect();
       const cr = contentEl.getBoundingClientRect();
       return {
+        isSide: pos === 'left' || pos === 'right',
+        proxyWidth: pr.width,
         proxyHeight: pr.height,
+        headerWidth: hr.width,
         headerHeight: hr.height,
+        headerTop: hr.top,
+        headerRight: hr.right,
         headerBottom: hr.bottom,
+        contentLeft: cr.left,
         contentTop: cr.top,
+        contentRight: cr.right,
+        contentBottom: cr.bottom,
+        contentWidth: cr.width,
         contentHeight: cr.height,
       };
-    });
+    }, position);
 
-    const expectedHeaderHeight = EXPECTED_HEADER_HEIGHT[mode];
-    expect(proxyCheck.headerHeight, `${mode} drag proxy header height`).toBe(
-      expectedHeaderHeight,
-    );
-    expect(
-      proxyCheck.contentTop,
-      `${mode} drag proxy content below header`,
-    ).toBeGreaterThanOrEqual(proxyCheck.headerBottom - 1);
-    expect(
-      proxyCheck.headerHeight + proxyCheck.contentHeight,
-      `${mode} drag proxy total height`,
-    ).toBeLessThanOrEqual(proxyCheck.proxyHeight + 1);
+    const expectedSize = EXPECTED_HEADER_HEIGHT[mode];
+    if (proxyCheck.isSide) {
+      expect(
+        proxyCheck.headerWidth,
+        `${position}/${mode} drag proxy header width`,
+      ).toBe(expectedSize);
+      expect(
+        proxyCheck.contentLeft,
+        `${position}/${mode} drag proxy content right of header`,
+      ).toBeGreaterThanOrEqual(proxyCheck.headerRight - 1);
+      expect(
+        proxyCheck.headerWidth + proxyCheck.contentWidth,
+        `${position}/${mode} drag proxy total width`,
+      ).toBeLessThanOrEqual(proxyCheck.proxyWidth + 1);
+    } else {
+      expect(
+        proxyCheck.headerHeight,
+        `${position}/${mode} drag proxy header height`,
+      ).toBe(expectedSize);
+      if (position === 'bottom') {
+        expect(
+          proxyCheck.headerTop,
+          `${position}/${mode} drag proxy header below content`,
+        ).toBeGreaterThanOrEqual(proxyCheck.contentBottom - 1);
+      } else {
+        expect(
+          proxyCheck.contentTop,
+          `${position}/${mode} drag proxy content below header`,
+        ).toBeGreaterThanOrEqual(proxyCheck.headerBottom - 1);
+      }
+      expect(
+        proxyCheck.headerHeight + proxyCheck.contentHeight,
+        `${position}/${mode} drag proxy total height`,
+      ).toBeLessThanOrEqual(proxyCheck.proxyHeight + 1);
+    }
 
     await page.mouse.up();
     await expect(proxy).toHaveCount(0);
