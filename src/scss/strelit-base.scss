@@ -564,16 +564,37 @@ $height6: 15px; // Appears 1 time
   }
 
   .lm_header {
+    display: flex;
+    align-items: stretch;
     height: var(--strelit-header-height, 20px) !important;
 
+    .lm_tabs {
+      position: static;
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+    }
+
     .lm_controls {
-      height: 100%;
+      position: static;
+      flex: 0 0 auto;
+      display: flex;
       align-items: center;
+      height: 100%;
+      margin-right: 3px;
+
+      > * {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        float: none;
+      }
     }
 
     .lm_tab {
       display: inline-flex;
       align-items: center;
+      flex-shrink: 0;
       margin-right: var(--strelit-tab-gap, 2px);
 
       .lm_close_tab {
@@ -594,8 +615,21 @@ $height6: 15px; // Appears 1 time
     &.lm_stack,
     &.lm_dragProxy {
       > .lm_header {
+        display: block;
         height: 100% !important;
         width: var(--strelit-header-height, 20px) !important;
+
+        .lm_tabs {
+          position: absolute;
+          overflow-x: clip;
+          overflow-y: visible;
+        }
+
+        .lm_controls {
+          position: absolute;
+          height: auto;
+          margin-right: 0;
+        }
       }
     }
   }

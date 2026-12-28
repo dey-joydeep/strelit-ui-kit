@@ -20,6 +20,7 @@ interface DensityMetrics {
   clippedCloseButtons: number;
   overlappingTitles: number;
   overlappingTabs: number;
+  controlsOverlapsTabs: number;
   overflowingStacks: number;
   rowMisaligned: boolean;
 }
@@ -119,6 +120,27 @@ test('applies compact, comfortable, and spacious density modes cleanly without c
         }
       }
 
+      let controlsOverlapsTabs = 0;
+      for (const h of document.querySelectorAll('.lm_stack .lm_header')) {
+        const tabsContainer = h.querySelector(':scope > .lm_tabs');
+        const controlsContainer = h.querySelector(':scope > .lm_controls');
+        if (!tabsContainer || !controlsContainer) continue;
+        const ctr = controlsContainer.getBoundingClientRect();
+        if (ctr.width === 0 || ctr.height === 0) continue;
+        const tabsRect = tabsContainer.getBoundingClientRect();
+        if (tabsRect.right > ctr.left + 1) {
+          controlsOverlapsTabs += 1;
+        }
+        for (const t of tabsContainer.querySelectorAll('.lm_tab')) {
+          const tr = t.getBoundingClientRect();
+          if (tr.width === 0 || tr.height === 0) continue;
+          const visibleRight = Math.min(tr.right, tabsRect.right);
+          if (visibleRight > ctr.left + 1) {
+            controlsOverlapsTabs += 1;
+          }
+        }
+      }
+
       let overflowingStacks = 0;
       for (const stack of document.querySelectorAll('.lm_stack')) {
         const sr = stack.getBoundingClientRect();
@@ -162,6 +184,7 @@ test('applies compact, comfortable, and spacious density modes cleanly without c
         clippedCloseButtons,
         overlappingTitles,
         overlappingTabs,
+        controlsOverlapsTabs,
         overflowingStacks,
         rowMisaligned,
       };
@@ -199,6 +222,10 @@ test('applies compact, comfortable, and spacious density modes cleanly without c
     );
     expect(metrics.overlappingTitles, `${mode} overlapping titles`).toBe(0);
     expect(metrics.overlappingTabs, `${mode} overlapping tabs`).toBe(0);
+    expect(
+      metrics.controlsOverlapsTabs,
+      `${mode} tabs overlapping controls`,
+    ).toBe(0);
     expect(metrics.overflowingStacks, `${mode} overflowing stacks`).toBe(0);
     expect(metrics.rowMisaligned, `${mode} top row misaligned`).toBe(false);
 
