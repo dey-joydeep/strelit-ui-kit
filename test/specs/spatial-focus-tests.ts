@@ -29,7 +29,7 @@ describe('Spatial focus and tab shortcuts', () => {
 
   const loadStack = (layout: StrelitLayout, count: number): Stack => {
     const content = Array.from({ length: count }, (_, i) => ({
-      type: ItemType.component as const,
+      type: ItemType.component,
       componentType: 'panel',
       title: `Tab ${i + 1}`,
     }));
