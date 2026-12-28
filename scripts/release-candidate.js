@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
-const { readFileSync, writeFileSync } = require('node:fs');
+const { readdirSync, readFileSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const npmManifest = require('../package.json');
 
@@ -60,15 +60,30 @@ function artifactPath(name, root = process.cwd()) {
   return resolved;
 }
 
+function readArtifact(name, root = process.cwd()) {
+  artifactPath(name, root);
+  const base = path.resolve(root);
+  const entry = readdirSync(base).find((item) => item === name);
+  if (entry === undefined) {
+    throw new Error(
+      'Release artifact not found in artifact directory: ' + name,
+    );
+  }
+  const filePath = path.resolve(base, entry);
+  const prefix = base.endsWith(path.sep) ? base : base + path.sep;
+  if (!filePath.startsWith(prefix)) {
+    throw new Error('Release artifact escapes the artifact directory: ' + name);
+  }
+  return readFileSync(filePath);
+}
+
 function sha256(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
 function checksums(files) {
   return [files.tarball, files.zip]
-    .map(
-      (file) => sha256(readFileSync(artifactPath(file))) + '  ' + file + '\n',
-    )
+    .map((file) => sha256(readArtifact(file)) + '  ' + file + '\n')
     .join('');
 }
 
@@ -230,10 +245,7 @@ async function main() {
         'Release notes digest differs.',
       );
       if (command === 'npm-approved') {
-        await requireApprovedNpm(
-          version,
-          readFileSync(artifactPath(files.tarball)),
-        );
+        await requireApprovedNpm(version, readArtifact(files.tarball));
       }
       break;
     }
@@ -261,6 +273,7 @@ if (require.main === module) {
 module.exports = {
   artifactPath,
   checkManifests,
+  readArtifact,
   releaseFiles,
   releaseNotes,
   requireApprovedNpm,

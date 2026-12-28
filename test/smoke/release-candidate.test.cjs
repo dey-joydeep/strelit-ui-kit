@@ -8,6 +8,7 @@ const { parse } = require('yaml');
 const {
   artifactPath,
   checkManifests,
+  readArtifact,
   releaseFiles,
   releaseNotes,
   requireApprovedNpm,
@@ -316,4 +317,26 @@ void test('contains release artifact paths in the artifact directory', () => {
   ]) {
     assert.throws(() => artifactPath(invalid, root), /artifact/i);
   }
+});
+
+void test('reads release artifacts only via an exact directory entry match', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-artifact-read-'));
+  t.after(() => fs.rmSync(parent, { force: true, recursive: true }));
+  const root = path.join(parent, 'artifacts');
+  fs.mkdirSync(root);
+  fs.writeFileSync(path.join(parent, 'outside.tgz'), 'outside bytes');
+  fs.writeFileSync(
+    path.join(root, 'strelit-ui-kit-2.1.0.tgz'),
+    'artifact bytes',
+  );
+
+  assert.equal(
+    readArtifact('strelit-ui-kit-2.1.0.tgz', root).toString('utf8'),
+    'artifact bytes',
+  );
+  assert.throws(
+    () => readArtifact('missing.tgz', root),
+    /not found in artifact directory/i,
+  );
+  assert.throws(() => readArtifact('../outside.tgz', root), /plain file name/i);
 });
