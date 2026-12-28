@@ -437,6 +437,8 @@ test('aligns bottom, left, and right headers and dropdown offsets across densiti
         const num = (value: string) => Number.parseFloat(value);
         const isSide = pos === 'left' || pos === 'right';
         let overflowingStacks = 0;
+        let controlsOverlapsTabs = 0;
+        let clippedControls = 0;
         let headerSizes: number[] = [];
         let dropdownOffsets: number[] = [];
 
@@ -459,19 +461,80 @@ test('aligns bottom, left, and right headers and dropdown offsets across densiti
               overflowingStacks += 1;
             }
           }
+          const tabs = h.querySelector(':scope > .lm_tabs');
+          const controls = h.querySelector(':scope > .lm_controls');
+          if (controls) {
+            for (const c of controls.querySelectorAll(':scope > *')) {
+              const cr = c.getBoundingClientRect();
+              if (cr.width === 0 || cr.height === 0) continue;
+              if (
+                cr.left < hr.left - 1 ||
+                cr.right > hr.right + 1 ||
+                cr.top < hr.top - 1 ||
+                cr.bottom > hr.bottom + 1
+              ) {
+                clippedControls += 1;
+              }
+            }
+          }
+          if (tabs && controls) {
+            const ctr = controls.getBoundingClientRect();
+            if (ctr.width > 0 && ctr.height > 0) {
+              const tabsRect = tabs.getBoundingClientRect();
+              if (isSide) {
+                if (tabsRect.bottom > ctr.top + 1) {
+                  controlsOverlapsTabs += 1;
+                }
+                for (const t of tabs.querySelectorAll('.lm_tab')) {
+                  const tr = t.getBoundingClientRect();
+                  if (tr.width === 0 || tr.height === 0) continue;
+                  const visibleBottom = Math.min(tr.bottom, tabsRect.bottom);
+                  if (visibleBottom > ctr.top + 1) {
+                    controlsOverlapsTabs += 1;
+                  }
+                }
+              } else {
+                if (tabsRect.right > ctr.left + 1) {
+                  controlsOverlapsTabs += 1;
+                }
+                for (const t of tabs.querySelectorAll('.lm_tab')) {
+                  const tr = t.getBoundingClientRect();
+                  if (tr.width === 0 || tr.height === 0) continue;
+                  const visibleRight = Math.min(tr.right, tabsRect.right);
+                  if (visibleRight > ctr.left + 1) {
+                    controlsOverlapsTabs += 1;
+                  }
+                }
+              }
+            }
+          }
           const dd = h.querySelector('.lm_tabdropdown_list');
           if (dd) {
             const ds = getComputedStyle(dd);
             dropdownOffsets.push(num(ds[pos]));
           }
         }
-        return { overflowingStacks, headerSizes, dropdownOffsets };
+        return {
+          overflowingStacks,
+          controlsOverlapsTabs,
+          clippedControls,
+          headerSizes,
+          dropdownOffsets,
+        };
       }, position);
 
       const expected = EXPECTED_HEADER_HEIGHT[mode];
       expect(
         check.overflowingStacks,
         `${position}/${mode} overflowing stacks`,
+      ).toBe(0);
+      expect(
+        check.controlsOverlapsTabs,
+        `${position}/${mode} tabs overlapping controls`,
+      ).toBe(0);
+      expect(
+        check.clippedControls,
+        `${position}/${mode} clipped controls`,
       ).toBe(0);
       expect(check.headerSizes.length).toBeGreaterThan(0);
       for (const size of check.headerSizes) {
@@ -494,5 +557,67 @@ test('aligns bottom, left, and right headers and dropdown offsets across densiti
         });
       }
     }
+  }
+});
+
+test('keeps drag proxy header and content aligned under compact and spacious densities', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await expect(page.locator('.lm_tab').first()).toBeVisible();
+
+  for (const mode of ['compact', 'spacious'] as const) {
+    await page.evaluate((density) => {
+      document.documentElement.setAttribute('data-strelit-density', density);
+    }, mode);
+
+    const tab = page.locator('.lm_tab[title="Fnts 100"]');
+    const box = await tab.boundingBox();
+    expect(box, `${mode} source tab bounds`).not.toBeNull();
+
+    const startX = box!.x + box!.width / 2;
+    const startY = box!.y + box!.height / 2;
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX + 40, startY + 80, { steps: 10 });
+
+    const proxy = page.locator('.lm_dragProxy');
+    await expect(proxy).toBeVisible();
+
+    const proxyCheck = await page.evaluate(() => {
+      const proxyEl = document.querySelector('.lm_dragProxy');
+      const headerEl = proxyEl?.querySelector(':scope > .lm_header');
+      const contentEl = proxyEl?.querySelector(':scope > .lm_content');
+      if (!proxyEl || !headerEl || !contentEl) {
+        throw new Error('Expected .lm_dragProxy with header and content');
+      }
+      const pr = proxyEl.getBoundingClientRect();
+      const hr = headerEl.getBoundingClientRect();
+      const cr = contentEl.getBoundingClientRect();
+      return {
+        proxyHeight: pr.height,
+        headerHeight: hr.height,
+        headerBottom: hr.bottom,
+        contentTop: cr.top,
+        contentHeight: cr.height,
+      };
+    });
+
+    const expectedHeaderHeight = EXPECTED_HEADER_HEIGHT[mode];
+    expect(proxyCheck.headerHeight, `${mode} drag proxy header height`).toBe(
+      expectedHeaderHeight,
+    );
+    expect(
+      proxyCheck.contentTop,
+      `${mode} drag proxy content below header`,
+    ).toBeGreaterThanOrEqual(proxyCheck.headerBottom - 1);
+    expect(
+      proxyCheck.headerHeight + proxyCheck.contentHeight,
+      `${mode} drag proxy total height`,
+    ).toBeLessThanOrEqual(proxyCheck.proxyHeight + 1);
+
+    await page.mouse.up();
+    await expect(proxy).toHaveCount(0);
   }
 });
