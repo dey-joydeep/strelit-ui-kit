@@ -10,6 +10,10 @@ With the traditional [**embedding via events**](../binding-components/index.md#e
 
 Use [**virtual via events**](../binding-components/index.md#virtual-via-events) binding so Angular retains ownership of component creation and DOM placement. Register the bind and unbind handlers at the layout host component, create Angular components through the application's normal component APIs, and return the host element through the virtual binding contract.
 
+## React
+
+Use [**virtual via events**](../binding-components/index.md#virtual-via-events) binding so React retains ownership of component instances, context, and state when panels move. There is no official `@strelit/react` package yet, and legacy `type: 'react-component'` configs are not supported. A TypeScript example using React 18/19 `createPortal` is available [here](./react/virtual-via-events.md).
+
 ## Vue
 
 Use [**virtual via events**](../binding-components/index.md#virtual-via-events) binding so Vue retains ownership of component instances and their host elements. The same layout APIs, including `loadLayout()` and `addComponent()`, can then operate on the component types handled by the Vue binding layer.
