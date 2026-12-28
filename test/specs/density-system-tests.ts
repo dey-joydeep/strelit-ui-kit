@@ -190,5 +190,23 @@ describe('Density system CSS tokens and theme compatibility', () => {
     expect(scssVarTheme).toContain(
       'margin-right: var(--strelit-tab-gap, 2px);',
     );
+    expect(scssVarTheme).toContain('--strelit-splitter-paint:');
+    expect(lessBase).toContain('background: transparent !important;');
+    expect(scssBase).toContain('background: transparent !important;');
+    expect(lessBase).toContain('> * > .lm_content');
+    expect(scssBase).toContain('> * > .lm_content');
+  });
+
+  it('wires --strelit-splitter-paint on all 5 themes for density splitter rendering', async () => {
+    for (const themePath of THEME_FILES) {
+      const result = await compileWithPostcss(themePath);
+      expect(result.warnings()).toHaveLength(0);
+      expect(result.css).toMatch(
+        /\.lm_splitter\s*\{[^}]*--strelit-splitter-paint:\s*var\(--strelit-splitter-bg,/u,
+      );
+      expect(result.css).toMatch(
+        /\.lm_splitter:hover[^{]*\{[^}]*--strelit-splitter-paint:\s*var\(--strelit-splitter-hover-bg,/u,
+      );
+    }
   });
 });

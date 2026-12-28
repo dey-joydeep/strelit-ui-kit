@@ -91,8 +91,8 @@ export class DragProxy extends EventEmitter {
       }
       this.detachComponentItem();
 
-      this.setDimensions();
       document.body.appendChild(this._element);
+      this.setDimensions();
       this.determineMinMaxXY();
       this._layoutManager.calculateItemAreas();
       this.setDropPosition(x, y);
@@ -399,12 +399,28 @@ export class DragProxy extends EventEmitter {
       throw new Error('DragProxy.setDimensions: width and/or height undefined');
     }
 
-    const headerHeight =
+    let headerHeight =
       this._layoutManager.layoutConfig.header.show === false
         ? 0
         : dimensions.headerHeight;
     this._element.style.width = numberToPixels(width);
     this._element.style.height = numberToPixels(height);
+    if (
+      this._layoutManager.layoutConfig.header.show !== false &&
+      this._element.closest('[data-strelit-density]') !== null
+    ) {
+      const headerElement = this._element.querySelector<HTMLElement>(
+        `:scope > .${DomConstants.ClassName.Header}`,
+      );
+      if (headerElement !== null) {
+        const computedHeaderSize = Number.parseFloat(
+          getComputedStyle(headerElement)[this._sided ? 'width' : 'height'],
+        );
+        if (Number.isFinite(computedHeaderSize) && computedHeaderSize >= 0) {
+          headerHeight = computedHeaderSize;
+        }
+      }
+    }
     width = Math.max(0, width - (this._sided ? headerHeight : 0));
     height = Math.max(0, height - (!this._sided ? headerHeight : 0));
     this._proxyContainerElement.style.width = numberToPixels(width);

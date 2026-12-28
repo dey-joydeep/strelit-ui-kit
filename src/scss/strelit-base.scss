@@ -584,6 +584,13 @@ $height6: 15px; // Appears 1 time
       flex: 1 1 0;
       min-height: 0;
       height: auto !important;
+
+      > *,
+      > * > .lm_content {
+        width: 100% !important;
+        height: 100% !important;
+        box-sizing: border-box;
+      }
     }
 
     &.lm_left,
@@ -672,12 +679,27 @@ $height6: 15px; // Appears 1 time
 
   .lm_splitter {
     overflow: visible;
+    background: transparent !important;
 
     &::after {
       content: '';
       position: absolute;
       pointer-events: none;
-      background: inherit;
+      background: var(
+        --strelit-splitter-paint,
+        var(--strelit-splitter-bg, transparent)
+      );
+    }
+
+    &:hover::after,
+    &.lm_dragging::after {
+      background: var(
+        --strelit-splitter-paint,
+        var(
+          --strelit-splitter-hover-bg,
+          var(--strelit-splitter-bg, transparent)
+        )
+      );
     }
 
     &.lm_vertical::after {

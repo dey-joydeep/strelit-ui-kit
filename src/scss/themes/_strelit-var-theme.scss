@@ -113,13 +113,15 @@ $focusedTabBkgdColor: var(
 
 // Separator line (handle to change pane size)
 .lm_splitter {
-  background: var(--strelit-splitter-bg, $baseBkgdColor);
+  --strelit-splitter-paint: var(--strelit-splitter-bg, #{$baseBkgdColor});
+  background: var(--strelit-splitter-paint);
   opacity: 0.001;
   transition: opacity 200ms ease;
 
   &:hover, // When hovered by mouse...
     &.lm_dragging {
-    background: $splitterDraggingBkgdColor;
+    --strelit-splitter-paint: #{$splitterDraggingBkgdColor};
+    background: var(--strelit-splitter-paint);
     opacity: var(--strelit-splitter-hover-opacity, 1);
   }
 }

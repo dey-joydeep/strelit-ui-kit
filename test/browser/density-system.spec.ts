@@ -316,7 +316,7 @@ test('applies compact, comfortable, and spacious density modes cleanly without c
 
 test('cascades density tokens cleanly across all 5 compiled themes', async ({
   page,
-}) => {
+}, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await expect(page.locator('.lm_tab').first()).toBeVisible();
@@ -420,6 +420,69 @@ test('cascades density tokens cleanly across all 5 compiled themes', async ({
         check.overflowingStacks,
         `${theme}/${mode} overflowing stacks`,
       ).toBe(0);
+
+      // Verify splitter outer hit area is transparent and ::after paints theme color at density size
+      const splitterLocator = page.locator('.lm_splitter').first();
+      const splitterBox = await splitterLocator.boundingBox();
+      expect(splitterBox, `${theme}/${mode} splitter bounds`).not.toBeNull();
+      await page.mouse.move(
+        splitterBox!.x + splitterBox!.width / 2,
+        splitterBox!.y + splitterBox!.height / 2,
+      );
+      await page.waitForTimeout(250);
+
+      const expectedSplitterSize =
+        mode === 'compact' ? 3 : mode === 'comfortable' ? 5 : 8;
+      const splitterCheck = await page.evaluate(() => {
+        const s = document.querySelector('.lm_splitter');
+        if (!s) {
+          throw new Error('Expected at least one .lm_splitter');
+        }
+        const isVertical = s.classList.contains('lm_vertical');
+        const outerBg = getComputedStyle(s).backgroundColor;
+        const afterStyle = getComputedStyle(s, '::after');
+        const afterBg = afterStyle.backgroundColor;
+        const afterSize = Number.parseFloat(
+          isVertical ? afterStyle.height : afterStyle.width,
+        );
+        return { outerBg, afterBg, afterSize };
+      });
+      expect(
+        splitterCheck.outerBg,
+        `${theme}/${mode} splitter outer background must be transparent`,
+      ).toBe('rgba(0, 0, 0, 0)');
+      expect(
+        splitterCheck.afterBg,
+        `${theme}/${mode} splitter ::after background on hover must be painted`,
+      ).not.toBe('rgba(0, 0, 0, 0)');
+      expect(
+        splitterCheck.afterSize,
+        `${theme}/${mode} splitter ::after thickness`,
+      ).toBe(expectedSplitterSize);
+
+      if (testInfo.project.name === 'chromium') {
+        if (theme === 'dark' && mode === 'spacious') {
+          await page.mouse.move(10, 10);
+          await page.waitForTimeout(250);
+          await page.screenshot({
+            path: resolve(SCREENSHOT_DIR, 'theme-dark-spacious.png'),
+          });
+        } else if (theme === 'soda' && mode === 'compact') {
+          await page.mouse.move(10, 10);
+          await page.waitForTimeout(250);
+          await page.screenshot({
+            path: resolve(SCREENSHOT_DIR, 'theme-soda-compact.png'),
+          });
+        } else if (theme === 'light' && mode === 'compact') {
+          await page.screenshot({
+            path: resolve(SCREENSHOT_DIR, 'splitter-hover-compact.png'),
+          });
+        } else if (theme === 'light' && mode === 'spacious') {
+          await page.screenshot({
+            path: resolve(SCREENSHOT_DIR, 'splitter-hover-spacious.png'),
+          });
+        }
+      }
     }
   }
 });
@@ -582,7 +645,7 @@ test('aligns bottom, left, and right headers and dropdown offsets across densiti
 
 test('keeps drag proxy header and content aligned across densities and orientations', async ({
   page,
-}) => {
+}, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 800 });
 
   const cases = [
@@ -624,12 +687,20 @@ test('keeps drag proxy header and content aligned across densities and orientati
       const proxyEl = document.querySelector('.lm_dragProxy');
       const headerEl = proxyEl?.querySelector(':scope > .lm_header');
       const contentEl = proxyEl?.querySelector(':scope > .lm_content');
-      if (!proxyEl || !headerEl || !contentEl) {
-        throw new Error('Expected .lm_dragProxy with header and content');
+      const itemEl = contentEl?.firstElementChild as HTMLElement | null;
+      const itemContentEl = itemEl?.querySelector<HTMLElement>(
+        ':scope > .lm_content',
+      );
+      if (!proxyEl || !headerEl || !contentEl || !itemEl || !itemContentEl) {
+        throw new Error(
+          'Expected .lm_dragProxy with header, wrapper content, dragged item, and inner content',
+        );
       }
       const pr = proxyEl.getBoundingClientRect();
       const hr = headerEl.getBoundingClientRect();
       const cr = contentEl.getBoundingClientRect();
+      const ir = itemEl.getBoundingClientRect();
+      const icr = itemContentEl.getBoundingClientRect();
       return {
         isSide: pos === 'left' || pos === 'right',
         proxyWidth: pr.width,
@@ -645,6 +716,16 @@ test('keeps drag proxy header and content aligned across densities and orientati
         contentBottom: cr.bottom,
         contentWidth: cr.width,
         contentHeight: cr.height,
+        itemRight: ir.right,
+        itemBottom: ir.bottom,
+        itemWidth: ir.width,
+        itemHeight: ir.height,
+        itemContentRight: icr.right,
+        itemContentBottom: icr.bottom,
+        itemInlineWidth: Number.parseFloat(itemEl.style.width),
+        itemInlineHeight: Number.parseFloat(itemEl.style.height),
+        innerInlineWidth: Number.parseFloat(itemContentEl.style.width),
+        innerInlineHeight: Number.parseFloat(itemContentEl.style.height),
       };
     }, position);
 
@@ -662,6 +743,14 @@ test('keeps drag proxy header and content aligned across densities and orientati
         proxyCheck.headerWidth + proxyCheck.contentWidth,
         `${position}/${mode} drag proxy total width`,
       ).toBeLessThanOrEqual(proxyCheck.proxyWidth + 1);
+      expect(
+        proxyCheck.itemInlineWidth,
+        `${position}/${mode} dragged item inline width matches density-adjusted wrapper`,
+      ).toBeCloseTo(proxyCheck.proxyWidth - expectedSize, 0);
+      expect(
+        proxyCheck.innerInlineWidth,
+        `${position}/${mode} dragged container inline width matches density-adjusted wrapper`,
+      ).toBeCloseTo(proxyCheck.proxyWidth - expectedSize, 0);
     } else {
       expect(
         proxyCheck.headerHeight,
@@ -682,6 +771,42 @@ test('keeps drag proxy header and content aligned across densities and orientati
         proxyCheck.headerHeight + proxyCheck.contentHeight,
         `${position}/${mode} drag proxy total height`,
       ).toBeLessThanOrEqual(proxyCheck.proxyHeight + 1);
+      expect(
+        proxyCheck.itemInlineHeight,
+        `${position}/${mode} dragged item inline height matches density-adjusted wrapper`,
+      ).toBeCloseTo(proxyCheck.proxyHeight - expectedSize, 0);
+      expect(
+        proxyCheck.innerInlineHeight,
+        `${position}/${mode} dragged container inline height matches density-adjusted wrapper`,
+      ).toBeCloseTo(proxyCheck.proxyHeight - expectedSize, 0);
+    }
+
+    expect(
+      proxyCheck.itemRight,
+      `${position}/${mode} dragged item right within wrapper`,
+    ).toBeLessThanOrEqual(proxyCheck.contentRight + 1);
+    expect(
+      proxyCheck.itemBottom,
+      `${position}/${mode} dragged item bottom within wrapper`,
+    ).toBeLessThanOrEqual(proxyCheck.contentBottom + 1);
+    expect(
+      proxyCheck.itemContentRight,
+      `${position}/${mode} dragged container right within wrapper`,
+    ).toBeLessThanOrEqual(proxyCheck.contentRight + 1);
+    expect(
+      proxyCheck.itemContentBottom,
+      `${position}/${mode} dragged container bottom within wrapper`,
+    ).toBeLessThanOrEqual(proxyCheck.contentBottom + 1);
+
+    if (
+      testInfo.project.name === 'chromium' &&
+      position === 'top' &&
+      mode === 'spacious'
+    ) {
+      mkdirSync(SCREENSHOT_DIR, { recursive: true });
+      await page.screenshot({
+        path: resolve(SCREENSHOT_DIR, 'drag-proxy-spacious.png'),
+      });
     }
 
     await page.mouse.up();
