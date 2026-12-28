@@ -8,7 +8,7 @@ With the traditional [**embedding via events**](../binding-components/index.md#e
 
 ## Angular
 
-Use [**virtual via events**](../binding-components/index.md#virtual-via-events) binding so Angular retains ownership of component creation and DOM placement. Register the bind and unbind handlers at the layout host component, create Angular components through the application's normal component APIs, and return the host element through the virtual binding contract.
+Use [**virtual via events**](../binding-components/index.md#virtual-via-events) binding so Angular retains ownership of component creation, dependency injection, and DOM placement when panels move. There is no official `@strelit/angular` package yet. A TypeScript example using `ViewContainerRef.createComponent()` is available [here](./angular/virtual-via-events.md).
 
 ## React
 
@@ -16,7 +16,7 @@ Use [**virtual via events**](../binding-components/index.md#virtual-via-events) 
 
 ## Vue
 
-Use [**virtual via events**](../binding-components/index.md#virtual-via-events) binding so Vue retains ownership of component instances and their host elements. The same layout APIs, including `loadLayout()` and `addComponent()`, can then operate on the component types handled by the Vue binding layer.
+Use [**virtual via events**](../binding-components/index.md#virtual-via-events) binding so Vue retains ownership of component instances, provide/inject context, and host elements when panels move. There is no official `@strelit/vue` package yet. A TypeScript example using Vue 3 `<Teleport>` is available [here](./vue/virtual-via-events.md).
 
 ### Using Vue with 'embedding via events' component binding
 
