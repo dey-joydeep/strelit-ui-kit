@@ -142,7 +142,15 @@ export function focusAdjacentPane(
   layout: LayoutManager,
   direction: SpatialDirection,
 ): boolean {
-  if (layout.isDestroyed) return false;
+  if (
+    layout.isDestroyed ||
+    (direction !== 'left' &&
+      direction !== 'right' &&
+      direction !== 'up' &&
+      direction !== 'down')
+  ) {
+    return false;
+  }
   const stacks = layout
     .getItemsByType(ItemType.stack)
     .filter((item): item is Stack => ContentItem.isStack(item));
@@ -249,6 +257,7 @@ export function registerWorkspaceShortcuts(
   registry: CommandRegistry,
   options: WorkspaceShortcutsOptions = {},
 ): () => void {
+  if (layout.isDestroyed) return () => {};
   const registeredIds: string[] = [];
   const codeToCommandId = new Map<string, string>();
   const indexToCode = new Map<number, string>();
@@ -276,12 +285,16 @@ export function registerWorkspaceShortcuts(
     }
   }
 
-  if (options.lastTabBinding) {
+  if (options.lastTabBinding !== undefined) {
     const code = options.lastTabBinding;
-    for (const [existingIndex, existingCode] of indexToCode.entries()) {
-      if (existingCode === code) indexToCode.delete(existingIndex);
+    if (code === '') {
+      lastTabCode = undefined;
+    } else {
+      for (const [existingIndex, existingCode] of indexToCode.entries()) {
+        if (existingCode === code) indexToCode.delete(existingIndex);
+      }
+      lastTabCode = code;
     }
-    lastTabCode = code;
   }
 
   const registerOnce = (
@@ -298,42 +311,49 @@ export function registerWorkspaceShortcuts(
     registeredIds.push(id);
   };
 
-  for (const [index, code] of indexToCode.entries()) {
-    const id = `workspace.focusTab${index + 1}`;
-    registerOnce(id, `Focus Tab ${index + 1}`, () =>
-      focusTabByIndex(layout, index),
-    );
-    codeToCommandId.set(code, id);
-  }
+  try {
+    for (const [index, code] of indexToCode.entries()) {
+      const id = `workspace.focusTab${index + 1}`;
+      registerOnce(id, `Focus Tab ${index + 1}`, () =>
+        focusTabByIndex(layout, index),
+      );
+      codeToCommandId.set(code, id);
+    }
 
-  if (lastTabCode !== undefined) {
-    const id = 'workspace.focusLastTab';
-    registerOnce(id, 'Focus Last Tab', () => focusLastTab(layout));
-    codeToCommandId.set(lastTabCode, id);
-  }
+    if (lastTabCode !== undefined) {
+      const id = 'workspace.focusLastTab';
+      registerOnce(id, 'Focus Last Tab', () => focusLastTab(layout));
+      codeToCommandId.set(lastTabCode, id);
+    }
 
-  if (options.enableTabCycle) {
-    registerOnce('workspace.cycleNextTab', 'Focus Next Tab', () =>
-      cycleTab(layout, 1),
-    );
-    registerOnce('workspace.cyclePreviousTab', 'Focus Previous Tab', () =>
-      cycleTab(layout, -1),
-    );
-  }
-
-  if (options.enableSpatialFocus) {
-    const directions: readonly SpatialDirection[] = [
-      'left',
-      'right',
-      'up',
-      'down',
-    ];
-    for (const dir of directions) {
-      const cap = dir.charAt(0).toUpperCase() + dir.slice(1);
-      registerOnce(`workspace.focusPane${cap}`, `Focus Pane ${cap}`, () =>
-        focusAdjacentPane(layout, dir),
+    if (options.enableTabCycle) {
+      registerOnce('workspace.cycleNextTab', 'Focus Next Tab', () =>
+        cycleTab(layout, 1),
+      );
+      registerOnce('workspace.cyclePreviousTab', 'Focus Previous Tab', () =>
+        cycleTab(layout, -1),
       );
     }
+
+    if (options.enableSpatialFocus) {
+      const directions: readonly SpatialDirection[] = [
+        'left',
+        'right',
+        'up',
+        'down',
+      ];
+      for (const dir of directions) {
+        const cap = dir.charAt(0).toUpperCase() + dir.slice(1);
+        registerOnce(`workspace.focusPane${cap}`, `Focus Pane ${cap}`, () =>
+          focusAdjacentPane(layout, dir),
+        );
+      }
+    }
+  } catch (error) {
+    for (const id of registeredIds.splice(0)) {
+      registry.unregister(id);
+    }
+    throw error;
   }
 
   const target =

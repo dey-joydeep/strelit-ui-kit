@@ -125,6 +125,9 @@ describe('Spatial focus and tab shortcuts', () => {
       loadStack(layout, 12);
       expect(focusLastTab(layout)).toBe(true);
       expect(layout.focusedComponentItem?.title).toBe('Tab 12');
+
+      layout.destroy();
+      expect(focusLastTab(layout)).toBe(false);
     });
   });
 
@@ -148,6 +151,9 @@ describe('Spatial focus and tab shortcuts', () => {
       expect(cycleTab(layout, Number.POSITIVE_INFINITY)).toBe(false);
       expect(cycleTab(layout, Number.NaN)).toBe(false);
       expect(layout.focusedComponentItem?.title).toBe('Tab 3');
+
+      layout.destroy();
+      expect(cycleTab(layout, 1)).toBe(false);
     });
   });
 
@@ -300,6 +306,11 @@ describe('Spatial focus and tab shortcuts', () => {
       origin.focusActiveContentItem();
       expect(focusAdjacentPane(layout, 'right')).toBe(true);
       expect(layout.focusedComponentItem?.title).toBe('DirectFar');
+
+      expect(focusAdjacentPane(layout, 'diagonal' as never)).toBe(false);
+
+      layout.destroy();
+      expect(focusAdjacentPane(layout, 'left')).toBe(false);
     });
   });
 
@@ -338,6 +349,25 @@ describe('Spatial focus and tab shortcuts', () => {
       });
       expect(eCmd.defaultPrevented).toBe(false);
       expect(layout.focusedComponentItem?.title).toBe('Tab 12');
+
+      // Alt modifier must NOT trigger tab jump
+      const eAlt = dispatchKey(window, 'Digit2', '@', {
+        ctrlKey: true,
+        shiftKey: true,
+        altKey: true,
+      });
+      expect(eAlt.defaultPrevented).toBe(false);
+      expect(layout.focusedComponentItem?.title).toBe('Tab 12');
+
+      // Execute registered optional cycle and spatial focus commands
+      expect(registry.execute('workspace.cycleNextTab')).toBe(true);
+      expect(layout.focusedComponentItem?.title).toBe('Tab 1');
+      expect(registry.execute('workspace.cyclePreviousTab')).toBe(true);
+      expect(layout.focusedComponentItem?.title).toBe('Tab 12');
+      expect(registry.execute('workspace.focusPaneLeft')).toBe(false);
+      expect(registry.execute('workspace.focusPaneRight')).toBe(false);
+      expect(registry.execute('workspace.focusPaneUp')).toBe(false);
+      expect(registry.execute('workspace.focusPaneDown')).toBe(false);
 
       // Editable targets must be ignored
       const input = makeDiv('input');
@@ -388,6 +418,78 @@ describe('Spatial focus and tab shortcuts', () => {
       expect(layout.focusedComponentItem?.title).toBe('Tab 12');
 
       disposeCustom();
+      registry.destroy();
+    });
+
+    it('disables Digit9 when lastTabBinding is empty string', () => {
+      const layout = makeLayout();
+      loadStack(layout, 12);
+      const registry = new CommandRegistry({ isMac: false });
+      const dispose = registerWorkspaceShortcuts(layout, registry, {
+        target: window,
+        lastTabBinding: '',
+      });
+
+      expect(
+        registry.list().some((c) => c.id === 'workspace.focusLastTab'),
+      ).toBe(false);
+      const ev = dispatchKey(window, 'Digit9', '(', {
+        ctrlKey: true,
+        shiftKey: true,
+      });
+      expect(ev.defaultPrevented).toBe(false);
+
+      dispose();
+      registry.destroy();
+    });
+
+    it('rolls back registered commands when a duplicate command id throws', () => {
+      const layout = makeLayout();
+      loadStack(layout, 4);
+      const registry = new CommandRegistry({ isMac: false });
+      const addListener = vi.spyOn(window, 'addEventListener');
+      registry.register({
+        id: 'workspace.focusTab3',
+        execute: () => true,
+      });
+
+      expect(() =>
+        registerWorkspaceShortcuts(layout, registry, { target: window }),
+      ).toThrow(/Duplicate command "workspace\.focusTab3"/);
+      expect(registry.list().map((c) => c.id)).toEqual(['workspace.focusTab3']);
+      expect(addListener).not.toHaveBeenCalled();
+
+      registry.destroy();
+    });
+
+    it('auto-disposes on layout destroy and returns a no-op when layout is already destroyed', () => {
+      const layout = makeLayout();
+      loadStack(layout, 4);
+      const registry = new CommandRegistry({ isMac: false });
+      const removeListener = vi.spyOn(window, 'removeEventListener');
+      registerWorkspaceShortcuts(layout, registry, { target: window });
+      expect(registry.list().length).toBeGreaterThan(0);
+
+      layout.destroy();
+      expect(registry.list()).toHaveLength(0);
+      expect(removeListener).toHaveBeenCalledWith(
+        'keydown',
+        expect.any(Function),
+      );
+      const afterDestroy = dispatchKey(window, 'Digit1', '!', {
+        ctrlKey: true,
+        shiftKey: true,
+      });
+      expect(afterDestroy.defaultPrevented).toBe(false);
+
+      const addListener = vi.spyOn(window, 'addEventListener');
+      const noopDispose = registerWorkspaceShortcuts(layout, registry, {
+        target: window,
+      });
+      expect(registry.list()).toHaveLength(0);
+      expect(addListener).not.toHaveBeenCalled();
+      expect(() => noopDispose()).not.toThrow();
+
       registry.destroy();
     });
   });
