@@ -144,6 +144,7 @@ export function focusAdjacentPane(
 ): boolean {
   if (
     layout.isDestroyed ||
+    layout.maximisedStack !== undefined ||
     (direction !== 'left' &&
       direction !== 'right' &&
       direction !== 'up' &&
@@ -162,6 +163,17 @@ export function focusAdjacentPane(
       typeof stack.element.getBoundingClientRect !== 'function'
     ) {
       continue;
+    }
+    const view = stack.element.ownerDocument.defaultView;
+    if (view) {
+      const style = view.getComputedStyle(stack.element);
+      if (
+        style.visibility === 'hidden' ||
+        style.visibility === 'collapse' ||
+        style.display === 'none'
+      ) {
+        continue;
+      }
     }
     const rect = stack.element.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {

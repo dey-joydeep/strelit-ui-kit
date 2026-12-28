@@ -312,6 +312,54 @@ describe('Spatial focus and tab shortcuts', () => {
       layout.destroy();
       expect(focusAdjacentPane(layout, 'left')).toBe(false);
     });
+
+    it('excludes stacks concealed by visibility: hidden or maximised containment', () => {
+      const layout = makeLayout();
+      layout.loadLayout({
+        root: {
+          type: ItemType.row,
+          content: [
+            {
+              type: ItemType.stack,
+              content: [
+                {
+                  type: ItemType.component,
+                  componentType: 'panel',
+                  title: 'LeftPane',
+                },
+              ],
+            },
+            {
+              type: ItemType.stack,
+              content: [
+                {
+                  type: ItemType.component,
+                  componentType: 'panel',
+                  title: 'RightPane',
+                },
+              ],
+            },
+          ],
+        },
+      });
+
+      const [left, right] = layout.getItemsByType(ItemType.stack) as Stack[];
+      mockRect(left.element, 0, 0, 300, 200);
+      mockRect(right.element, 300, 0, 300, 200);
+
+      left.focusActiveContentItem();
+      expect(layout.focusedComponentItem?.title).toBe('LeftPane');
+
+      right.element.style.visibility = 'hidden';
+      expect(focusAdjacentPane(layout, 'right')).toBe(false);
+      expect(layout.focusedComponentItem?.title).toBe('LeftPane');
+
+      right.element.style.visibility = '';
+      left.toggleMaximise();
+      expect(layout.maximisedStack).toBe(left);
+      expect(focusAdjacentPane(layout, 'right')).toBe(false);
+      expect(layout.focusedComponentItem?.title).toBe('LeftPane');
+    });
   });
 
   describe('registerWorkspaceShortcuts', () => {
