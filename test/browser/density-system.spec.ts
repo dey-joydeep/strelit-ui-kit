@@ -813,3 +813,103 @@ test('keeps drag proxy header and content aligned across densities and orientati
     await expect(proxy).toHaveCount(0);
   }
 });
+
+test('preserves container-scoped density on dragged proxy over body-level density', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await expect(page.locator('.lm_tab').first()).toBeVisible();
+
+  await page.evaluate(() => {
+    document.body.setAttribute('data-strelit-density', 'compact');
+    const container = document.getElementById('layoutContainer');
+    if (container === null) {
+      throw new Error('Expected #layoutContainer');
+    }
+    container.setAttribute('data-strelit-density', 'spacious');
+  });
+
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolveFrame) => {
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => resolveFrame()),
+        );
+      }),
+  );
+
+  const tab = page.locator('.lm_tab[title="Fnts 100"]');
+  const box = await tab.boundingBox();
+  expect(box, 'scoped source tab bounds').not.toBeNull();
+
+  const startX = box!.x + box!.width / 2;
+  const startY = box!.y + box!.height / 2;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX + 40, startY + 80, { steps: 10 });
+
+  const proxy = page.locator('.lm_dragProxy');
+  await expect(proxy).toBeVisible();
+
+  const scopedCheck = await page.evaluate(() => {
+    const proxyEl = document.querySelector<HTMLElement>('.lm_dragProxy');
+    const headerEl = proxyEl?.querySelector<HTMLElement>(':scope > .lm_header');
+    const contentEl = proxyEl?.querySelector<HTMLElement>(
+      ':scope > .lm_content',
+    );
+    const itemEl = contentEl?.firstElementChild as HTMLElement | null;
+    const itemContentEl = itemEl?.querySelector<HTMLElement>(
+      ':scope > .lm_content',
+    );
+    if (!proxyEl || !headerEl || !contentEl || !itemEl || !itemContentEl) {
+      throw new Error(
+        'Expected scoped .lm_dragProxy with header, wrapper content, dragged item, and inner content',
+      );
+    }
+    const pr = proxyEl.getBoundingClientRect();
+    const hr = headerEl.getBoundingClientRect();
+    const cr = contentEl.getBoundingClientRect();
+    const ir = itemEl.getBoundingClientRect();
+    const icr = itemContentEl.getBoundingClientRect();
+    return {
+      density: proxyEl.getAttribute('data-strelit-density'),
+      headerToken: getComputedStyle(proxyEl)
+        .getPropertyValue('--strelit-header-height')
+        .trim(),
+      proxyHeight: pr.height,
+      headerHeight: hr.height,
+      contentTop: cr.top,
+      headerBottom: hr.bottom,
+      contentBottom: cr.bottom,
+      itemBottom: ir.bottom,
+      itemContentBottom: icr.bottom,
+      itemInlineHeight: Number.parseFloat(itemEl.style.height),
+      innerInlineHeight: Number.parseFloat(itemContentEl.style.height),
+    };
+  });
+
+  expect(scopedCheck.density).toBe('spacious');
+  expect(scopedCheck.headerToken).toBe('32px');
+  expect(scopedCheck.headerHeight).toBe(32);
+  expect(scopedCheck.contentTop).toBeGreaterThanOrEqual(
+    scopedCheck.headerBottom - 1,
+  );
+  expect(scopedCheck.itemInlineHeight).toBeCloseTo(
+    scopedCheck.proxyHeight - 32,
+    0,
+  );
+  expect(scopedCheck.innerInlineHeight).toBeCloseTo(
+    scopedCheck.proxyHeight - 32,
+    0,
+  );
+  expect(scopedCheck.itemBottom).toBeLessThanOrEqual(
+    scopedCheck.contentBottom + 1,
+  );
+  expect(scopedCheck.itemContentBottom).toBeLessThanOrEqual(
+    scopedCheck.contentBottom + 1,
+  );
+
+  await page.mouse.up();
+  await expect(proxy).toHaveCount(0);
+});

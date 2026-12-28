@@ -17,6 +17,18 @@ const eventDispatchGuardSymbol = Symbol.for(
 );
 type EventDispatchGuard = (eventName: string) => boolean;
 
+const densityCustomProperties = [
+  '--strelit-header-height',
+  '--strelit-tab-height',
+  '--strelit-tab-font-size',
+  '--strelit-tab-padding-x',
+  '--strelit-tab-padding-right',
+  '--strelit-tab-gap',
+  '--strelit-control-size',
+  '--strelit-close-tab-size',
+  '--strelit-splitter-size',
+] as const;
+
 /**
  * This class creates a temporary container
  * for the component whilst it is being dragged
@@ -195,9 +207,30 @@ export class DragProxy extends EventEmitter {
     }
     this._element.style.left = numberToPixels(initialX);
     this._element.style.top = numberToPixels(initialY);
+    this.copyDensityScope();
     tabElement.setAttribute('title', this._componentItem.title);
     titleElement.insertAdjacentText('afterbegin', this._componentItem.title);
     this._proxyContainerElement.appendChild(this._componentItem.element);
+  }
+
+  private copyDensityScope(): void {
+    const densityHost = this._layoutManager.container.closest<HTMLElement>(
+      '[data-strelit-density]',
+    );
+    if (densityHost === null) {
+      return;
+    }
+    const density = densityHost.getAttribute('data-strelit-density');
+    if (density !== null) {
+      this._element.setAttribute('data-strelit-density', density);
+    }
+    const computedStyle = getComputedStyle(this._layoutManager.container);
+    for (const property of densityCustomProperties) {
+      const value = computedStyle.getPropertyValue(property).trim();
+      if (value !== '') {
+        this._element.style.setProperty(property, value);
+      }
+    }
   }
 
   private determineMinMaxXY(): void {

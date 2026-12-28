@@ -429,6 +429,8 @@ export abstract class LayoutManager extends EventEmitter {
     this.handleContainerResize(),
   );
   /** @internal */
+  private _densityObserver: MutationObserver | undefined;
+  /** @internal */
   private readonly _windowBeforeUnloadListener = () => this.onBeforeUnload();
   /** @internal */
   private _windowBeforeUnloadListening = false;
@@ -615,6 +617,7 @@ export abstract class LayoutManager extends EventEmitter {
     attempt(() => this._maximisePlaceholder.remove());
 
     attempt(() => this._resizeObserver.disconnect());
+    attempt(() => this.disconnectDensityObserver());
     attempt(() => this._eventHub.destroy());
     attempt(() => this.restoreMaximisedContainment());
     attempt(() => this.restoreBodyContainerStyles());
@@ -749,6 +752,7 @@ export abstract class LayoutManager extends EventEmitter {
       this.checkLoadedLayoutMaximiseItem();
 
       this._resizeObserver.observe(this._containerElement);
+      this.observeDensityChanges();
       this.adjustColumnsResponsive();
       this.emit('initialised');
     } catch (error) {
@@ -2654,6 +2658,44 @@ export abstract class LayoutManager extends EventEmitter {
       this._resizeTimeoutId = undefined;
     }
     this._geometryBatchScheduler.cancel('container-resize');
+  }
+
+  private observeDensityChanges(): void {
+    this.disconnectDensityObserver();
+    if (typeof MutationObserver === 'undefined') {
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      if (!this._isDestroyed && this._isInitialised) {
+        this.updateRootSize(true);
+      }
+    });
+    this._densityObserver = observer;
+    const observed = new Set<Element>();
+    let current: HTMLElement | null = this._containerElement;
+    while (current !== null && !observed.has(current)) {
+      observed.add(current);
+      observer.observe(current, {
+        attributes: true,
+        attributeFilter: ['data-strelit-density'],
+      });
+      current = current.parentElement;
+    }
+    const documentElement =
+      this._containerElement.ownerDocument.documentElement;
+    if (documentElement !== null && !observed.has(documentElement)) {
+      observer.observe(documentElement, {
+        attributes: true,
+        attributeFilter: ['data-strelit-density'],
+      });
+    }
+  }
+
+  private disconnectDensityObserver(): void {
+    if (this._densityObserver !== undefined) {
+      this._densityObserver.disconnect();
+      this._densityObserver = undefined;
+    }
   }
 
   /**

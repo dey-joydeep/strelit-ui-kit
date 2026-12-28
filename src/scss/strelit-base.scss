@@ -572,6 +572,7 @@ $height6: 15px; // Appears 1 time
     }
   }
 
+  &.lm_dragProxy,
   .lm_dragProxy {
     display: flex;
     flex-direction: column;
@@ -653,6 +654,8 @@ $height6: 15px; // Appears 1 time
     padding-right: 10px;
   }
 
+  &.lm_left,
+  &.lm_right,
   .lm_left,
   .lm_right {
     &.lm_stack,

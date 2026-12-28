@@ -1025,6 +1025,22 @@ export class Stack extends ComponentParentableItem {
   }
 
   /** @internal */
+  private getEffectiveHeaderSize(): number {
+    let headerSize = this.layoutManager.layoutConfig.dimensions.headerHeight;
+    if (this.element.closest('[data-strelit-density]') !== null) {
+      const computedHeaderSize = Number.parseFloat(
+        getComputedStyle(this._header.element)[
+          this._header.leftRightSided ? 'width' : 'height'
+        ],
+      );
+      if (Number.isFinite(computedHeaderSize) && computedHeaderSize >= 0) {
+        headerSize = computedHeaderSize;
+      }
+    }
+    return headerSize;
+  }
+
+  /** @internal */
   private updateNodeSize(): void {
     if (this.element.style.display !== 'none') {
       const content: WidthAndHeight = getElementWidthAndHeight(this.element);
@@ -1035,8 +1051,7 @@ export class Stack extends ComponentParentableItem {
           : WidthOrHeightPropertyName.height;
         content[dimension] = Math.max(
           0,
-          content[dimension] -
-            this.layoutManager.layoutConfig.dimensions.headerHeight,
+          content[dimension] - this.getEffectiveHeaderSize(),
         );
       }
       content.width = Math.max(0, content.width);
