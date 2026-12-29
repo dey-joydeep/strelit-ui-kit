@@ -123,6 +123,10 @@ A layout should normally resize to always fit within Strelit Layout's container 
 
 Components can have focus. This is analagous to HTML elements having focus. Only one component can have focus at any time. [More](./component-focus/index.md)
 
+## Spatial Focus and Shortcuts
+
+Headless helpers for tab jumping, tab cycling, and directional pane focus, plus opt-in `Ctrl+Shift+Digit1..9` shortcut registration via `CommandRegistry`. [More](./workspace/spatial-focus.md)
+
 ## Location Selectors
 
 LocationSelectors specify the location of a component in terms of a parent and a index. They can be used when adding components programatically. [More](./location-selectors/index.md)
