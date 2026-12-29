@@ -107,6 +107,7 @@ export class StrelitOverflowToolbar {
   private _items: OverflowToolbarItem[] = [];
   private _itemButtons = new Map<string, HTMLButtonElement>();
   private _overflowIds: string[] = [];
+  private _itemsDirty = false;
   private _menuOpen = false;
   private _destroyed = false;
   private _resizeObserver: ResizeObserver | undefined;
@@ -164,7 +165,7 @@ export class StrelitOverflowToolbar {
       return;
     }
     if (event.key === 'Tab') {
-      this.closeMenu(false);
+      this.closeMenu(true);
       return;
     }
 
@@ -393,6 +394,7 @@ export class StrelitOverflowToolbar {
     this._menuOpen = true;
     this._menuEl.hidden = false;
     this._triggerEl.setAttribute('aria-expanded', 'true');
+    this.setRovingTabIndex(this._triggerEl);
     const items = this.getFocusableMenuItems();
     if (items.length > 0) {
       const clamped = Math.max(0, Math.min(focusIndex, items.length - 1));
@@ -407,6 +409,7 @@ export class StrelitOverflowToolbar {
     this._menuEl.hidden = true;
     this._triggerEl.setAttribute('aria-expanded', 'false');
     if (restoreFocus && !this._destroyed && !this._triggerEl.hidden) {
+      this.setRovingTabIndex(this._triggerEl);
       this._triggerEl.focus();
     }
   }
@@ -544,6 +547,7 @@ export class StrelitOverflowToolbar {
   }
 
   private rebuildItemButtons(): void {
+    this._itemsDirty = true;
     this._itemsEl.replaceChildren();
     this._itemButtons.clear();
     for (const item of this._items) {
@@ -613,7 +617,29 @@ export class StrelitOverflowToolbar {
       this.closeMenu(false);
     }
 
-    this.rebuildMenuItems(overflowSet);
+    const needsMenuRebuild = this._itemsDirty || prevKey !== nextKey;
+    this._itemsDirty = false;
+    if (needsMenuRebuild) {
+      const focusedMenuItemId =
+        this._menuOpen && this._menuEl.contains(this._doc.activeElement)
+          ? (this._doc.activeElement as HTMLElement | null)?.dataset.itemId
+          : undefined;
+      this.rebuildMenuItems(overflowSet);
+      if (focusedMenuItemId !== undefined) {
+        const items = this.getFocusableMenuItems();
+        const matching = items.find(
+          (btn) => btn.dataset.itemId === focusedMenuItemId,
+        );
+        if (matching) {
+          matching.focus();
+        } else if (items.length > 0) {
+          items[0].focus();
+        } else if (!this._triggerEl.hidden) {
+          this.setRovingTabIndex(this._triggerEl);
+          this._triggerEl.focus();
+        }
+      }
+    }
     this.ensureRovingTabIndex();
 
     if (prevKey !== nextKey && this._onOverflowChange) {
@@ -659,6 +685,8 @@ export class StrelitOverflowToolbar {
   ): void {
     if (fromMenu) {
       this.closeMenu(true);
+    } else if (this._menuOpen) {
+      this.closeMenu(false);
     }
     item.onSelect?.(item, event);
     this._onSelect?.(item, event);
