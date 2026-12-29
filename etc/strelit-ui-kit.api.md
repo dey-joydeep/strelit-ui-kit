@@ -1131,6 +1131,32 @@ export type MinifiedLayoutConfig = Record<string, unknown>;
 export function minifyResolvedLayoutConfig(layoutConfig: ResolvedLayoutConfig): MinifiedLayoutConfig;
 
 // @public
+export interface OverflowToolbarItem {
+    readonly ariaLabel?: string;
+    readonly className?: string;
+    readonly disabled?: boolean;
+    readonly icon?: string;
+    readonly id: string;
+    readonly label: string;
+    readonly onSelect?: (item: OverflowToolbarItem, event: MouseEvent | KeyboardEvent) => void;
+    readonly priority?: number;
+    readonly title?: string;
+}
+
+// @public
+export interface OverflowToolbarOptions {
+    readonly ariaLabel?: string;
+    readonly className?: string;
+    readonly document?: Document;
+    readonly items?: readonly OverflowToolbarItem[];
+    readonly onOverflowChange?: (overflowItems: readonly OverflowToolbarItem[]) => void;
+    readonly onSelect?: (item: OverflowToolbarItem, event: MouseEvent | KeyboardEvent) => void;
+    readonly overflowLabel?: string;
+    readonly overflowMenuLabel?: string;
+    readonly window?: Window;
+}
+
+// @public
 export interface PanelDescriptor<TState extends SerializableValue = SerializableValue, TComponent extends ComponentContainerComponent = ComponentContainerComponent> {
     readonly loader: LazyPanelLoader<TState, TComponent>;
     readonly loadingMessage?: string;
@@ -1634,6 +1660,27 @@ export type StrelitLayoutComponentStateValidator<TState extends SerializableValu
 // @public
 export interface StrelitLayoutVirtualComponent {
     rootHtmlElement: HTMLElement;
+}
+
+// @public
+export class StrelitOverflowToolbar {
+    constructor(options?: OverflowToolbarOptions);
+    addItem(item: OverflowToolbarItem, index?: number): void;
+    closeMenu(restoreFocus?: boolean): void;
+    destroy(): void;
+    readonly element: HTMLElement;
+    getItems(): readonly OverflowToolbarItem[];
+    getOverflowItems(): readonly OverflowToolbarItem[];
+    getVisibleItems(): readonly OverflowToolbarItem[];
+    isMenuOpen(): boolean;
+    mount(container: HTMLElement): this;
+    openMenu(focusIndex?: number): void;
+    refresh(): void;
+    removeItem(id: string): boolean;
+    setItems(items: readonly OverflowToolbarItem[]): void;
+    toggleMenu(): void;
+    updateItem(id: string, patch: Partial<Omit<OverflowToolbarItem, 'id'>>): boolean;
+    updateLayout(): void;
 }
 
 // @public
