@@ -503,6 +503,9 @@ export function createStackItemConfigContentFromResolved(resolvedContent: Resolv
 export function createStackItemConfigFromResolved(resolvedConfig: ResolvedStackItemConfig): StackItemConfig;
 
 // @public
+export function cycleTab(layout: LayoutManager, delta: number): boolean;
+
+// @public
 export class DragSource {
     constructor(_nonConstructible: never, ..._args: never[]);
     // @internal
@@ -686,6 +689,15 @@ export abstract class ExternalError extends Error {
     type: string, message: string);
     readonly type: string;
 }
+
+// @public
+export function focusAdjacentPane(layout: LayoutManager, direction: SpatialDirection): boolean;
+
+// @public
+export function focusLastTab(layout: LayoutManager): boolean;
+
+// @public
+export function focusTabByIndex(layout: LayoutManager, index: number): boolean;
 
 // Warning: (ae-internal-missing-underscore) The name "formatSize" should be prefixed with an underscore because the declaration is marked as @internal
 //
@@ -1181,6 +1193,9 @@ export interface Rect {
 }
 
 // @public
+export function registerWorkspaceShortcuts(layout: LayoutManager, registry: CommandRegistry, options?: WorkspaceShortcutsOptions): () => void;
+
+// @public
 export function resolveComponentItemConfig(itemConfig: ComponentItemConfig): ResolvedComponentItemConfig;
 
 // @public
@@ -1536,6 +1551,9 @@ export interface SizeWithUnit {
 }
 
 // @public
+export type SpatialDirection = 'left' | 'right' | 'up' | 'down';
+
+// @public
 export class Stack extends ComponentParentableItem {
     constructor(_nonConstructible: never, ..._args: never[]);
     // @internal
@@ -1744,6 +1762,16 @@ export interface WorkspaceCommand {
 export interface WorkspaceCommandContext {
     readonly event?: KeyboardEvent;
     readonly layout?: StrelitLayout;
+}
+
+// @public
+export interface WorkspaceShortcutsOptions {
+    readonly enableDefaultTabShortcuts?: boolean;
+    readonly enableSpatialFocus?: boolean;
+    readonly enableTabCycle?: boolean;
+    readonly lastTabBinding?: string;
+    readonly tabBindings?: Readonly<Record<number, string>>;
+    readonly target?: Window | Document | HTMLElement;
 }
 
 // (No @packageDocumentation comment for this package)

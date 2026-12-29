@@ -37,3 +37,4 @@ export {
 export * from './ts/workspace/closed-panel-history';
 export * from './ts/workspace/command-registry';
 export * from './ts/workspace/panel-registry';
+export * from './ts/workspace/spatial-focus';
