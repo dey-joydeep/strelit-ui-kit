@@ -51,7 +51,7 @@
     "sonarqube-scanner": {
       "adm-zip": "0.6.1",
       "axios": "^1.22.0",
-      "node-forge": "^1.4.4"
+      "node-forge": "^1.5.0"
     },
     "semver@7": "^7.8.6",
     "parse5@8": "^8.1.1",
