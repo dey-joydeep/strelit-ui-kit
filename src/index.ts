@@ -35,6 +35,8 @@ export {
   type VirtualLayoutUnbindComponentEventHandler,
 } from './ts/virtual-layout';
 export * from './ts/ui/overflow-toolbar';
+export * from './ts/workspace/app-shell';
 export * from './ts/workspace/closed-panel-history';
 export * from './ts/workspace/command-registry';
 export * from './ts/workspace/panel-registry';
+export * from './ts/workspace/spatial-focus';

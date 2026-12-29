@@ -364,6 +364,8 @@ export abstract class LayoutManager extends EventEmitter {
   /** @internal */
   private _destroyCleanupFailed = false;
   /** @internal */
+  private _destroyEventEmitted = false;
+  /** @internal */
   private _groundItem: GroundItem | undefined = undefined;
   /** @internal */
   private _openPopouts: BrowserPopout[] = [];
@@ -621,6 +623,11 @@ export abstract class LayoutManager extends EventEmitter {
     attempt(() => this._eventHub.destroy());
     attempt(() => this.restoreMaximisedContainment());
     attempt(() => this.restoreBodyContainerStyles());
+
+    if (!this._destroyEventEmitted) {
+      this._destroyEventEmitted = true;
+      attempt(() => this.emit('destroy'));
+    }
 
     if (hasError) {
       this._destroyCleanupFailed = true;
