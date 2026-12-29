@@ -2,7 +2,11 @@
 
 This guide shows how to integrate Strelit Layout with React 18 or 19 using [**virtual via events**](../../binding-components/index.md#virtual-via-events) component binding (`VirtualLayout`).
 
-> **Note:** There is no official `@strelit/react` adapter package yet. React stays out of `strelit-ui-kit` core dependencies, and legacy Golden Layout v1 `type: 'react-component'` entries (along with `ReactDOM.render` / `unmountComponentAtNode`) are not supported.
+> **Note:** There is no official `@strelit/react` adapter package yet. See the
+> proposed [`@strelit/react` adapter RFC](../../architecture/react-adapter-rfc.md)
+> for the planned package design. React stays out of `strelit-ui-kit` core
+> dependencies, and legacy Golden Layout v1 `type: 'react-component'` entries
+> (along with `ReactDOM.render` / `unmountComponentAtNode`) are not supported.
 
 ## Why virtual via events?
 
