@@ -1595,6 +1595,101 @@ export interface StackItemConfig extends HeaderedItemConfig {
 }
 
 // @public
+export class StrelitActivityRail {
+    constructor(options?: StrelitActivityRailOptions);
+    get activeId(): string | undefined;
+    destroy(): void;
+    readonly element: HTMLElement;
+    getItems(): readonly StrelitActivityRailItem[];
+    get isDestroyed(): boolean;
+    get position(): StrelitActivityRailPosition;
+    setActive(id: string | undefined): boolean;
+    setBadge(id: string, badge: string | number | undefined): boolean;
+    setDisabled(id: string, disabled: boolean): boolean;
+    setItems(items: readonly StrelitActivityRailItem[]): void;
+    setPosition(position: StrelitActivityRailPosition): void;
+}
+
+// @public
+export interface StrelitActivityRailItem {
+    readonly active?: boolean;
+    readonly ariaCurrent?: 'page' | 'step' | 'location' | 'date' | 'time' | 'true' | false;
+    readonly badge?: string | number;
+    readonly disabled?: boolean;
+    readonly icon?: string | HTMLElement;
+    readonly id: string;
+    readonly label: string;
+    readonly title?: string;
+}
+
+// @public
+export interface StrelitActivityRailOptions {
+    readonly activeId?: string;
+    readonly ariaLabel?: string;
+    readonly className?: string;
+    readonly document?: Document;
+    readonly items?: readonly StrelitActivityRailItem[];
+    readonly onSelect?: (id: string, item: StrelitActivityRailItem) => void;
+    readonly position?: StrelitActivityRailPosition;
+}
+
+// @public
+export type StrelitActivityRailPosition = 'left' | 'right';
+
+// @public
+export class StrelitAppShell {
+    constructor(options?: StrelitAppShellOptions);
+    readonly contentElement: HTMLElement;
+    get density(): StrelitDensity | undefined;
+    destroy(): void;
+    readonly element: HTMLElement;
+    get isDestroyed(): boolean;
+    setActivityRail(rail: StrelitActivityRail | undefined): void;
+    setContent(content: HTMLElement | undefined): void;
+    setDensity(density: StrelitDensity | undefined): void;
+    setHeader(header: StrelitHeader | undefined): void;
+    setStatusBar(statusBar: StrelitStatusBar | undefined): void;
+}
+
+// @public
+export interface StrelitAppShellOptions {
+    readonly activityRail?: StrelitActivityRail;
+    readonly className?: string;
+    readonly container?: HTMLElement;
+    readonly content?: HTMLElement;
+    readonly density?: StrelitDensity;
+    readonly destroyOwnedPrimitives?: boolean;
+    readonly document?: Document;
+    readonly header?: StrelitHeader;
+    readonly statusBar?: StrelitStatusBar;
+}
+
+// @public
+export type StrelitDensity = 'compact' | 'comfortable' | 'spacious';
+
+// @public
+export class StrelitHeader {
+    constructor(options?: StrelitHeaderOptions);
+    appendToSlot(slot: StrelitShellSlot, content: StrelitSlotContent): void;
+    clearSlot(slot: StrelitShellSlot): void;
+    destroy(): void;
+    readonly element: HTMLElement;
+    getSlot(slot: StrelitShellSlot): HTMLElement;
+    get isDestroyed(): boolean;
+    setSlot(slot: StrelitShellSlot, content?: StrelitSlotContent | readonly StrelitSlotContent[]): void;
+}
+
+// @public
+export interface StrelitHeaderOptions {
+    readonly ariaLabel?: string;
+    readonly center?: StrelitSlotContent | readonly StrelitSlotContent[];
+    readonly className?: string;
+    readonly document?: Document;
+    readonly end?: StrelitSlotContent | readonly StrelitSlotContent[];
+    readonly start?: StrelitSlotContent | readonly StrelitSlotContent[];
+}
+
+// @public
 export class StrelitLayout extends VirtualLayout {
     constructor(container?: HTMLElement, bindComponentEventHandler?: VirtualLayoutBindComponentEventHandler, unbindComponentEventHandler?: VirtualLayoutUnbindComponentEventHandler);
     // @internal (undocumented)
@@ -1634,6 +1729,47 @@ export type StrelitLayoutComponentStateValidator<TState extends SerializableValu
 // @public
 export interface StrelitLayoutVirtualComponent {
     rootHtmlElement: HTMLElement;
+}
+
+// @public
+export type StrelitShellSlot = 'start' | 'center' | 'end';
+
+// @public
+export type StrelitSlotContent = HTMLElement | Node | string;
+
+// @public
+export class StrelitStatusBar {
+    constructor(options?: StrelitStatusBarOptions);
+    clearItems(): void;
+    destroy(): void;
+    readonly element: HTMLElement;
+    getSlot(slot: StrelitShellSlot): HTMLElement;
+    hasItem(id: string): boolean;
+    get isDestroyed(): boolean;
+    removeItem(id: string): boolean;
+    setItem(item: StrelitStatusBarItem): void;
+    setSlot(slot: StrelitShellSlot, content?: StrelitSlotContent | readonly StrelitSlotContent[]): void;
+}
+
+// @public
+export interface StrelitStatusBarItem {
+    readonly ariaLabel?: string;
+    readonly className?: string;
+    readonly content: StrelitSlotContent;
+    readonly id: string;
+    readonly slot?: StrelitShellSlot;
+    readonly title?: string;
+}
+
+// @public
+export interface StrelitStatusBarOptions {
+    readonly ariaLabel?: string;
+    readonly center?: StrelitSlotContent | readonly StrelitSlotContent[];
+    readonly className?: string;
+    readonly document?: Document;
+    readonly end?: StrelitSlotContent | readonly StrelitSlotContent[];
+    readonly items?: readonly StrelitStatusBarItem[];
+    readonly start?: StrelitSlotContent | readonly StrelitSlotContent[];
 }
 
 // @public
