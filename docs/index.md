@@ -119,6 +119,10 @@ Within a layout structure, it is necessary to specify the size of `RowOrColumn` 
 
 A layout should normally resize to always fit within Strelit Layout's container element. This resizing can be configured to occur automatically or can be manually managed. [More](./layout-resizing/index.md)
 
+## Density system
+
+Strelit UI Kit supports opt-in `compact`, `comfortable`, and `spacious` density presets via `data-strelit-density`, with live runtime updates and custom-theme splitter tokens. [More](./styles/density-system.md)
+
 ## Component Focus
 
 Components can have focus. This is analagous to HTML elements having focus. Only one component can have focus at any time. [More](./component-focus/index.md)
