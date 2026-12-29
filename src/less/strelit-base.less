@@ -74,8 +74,8 @@
   --strelit-shell-gap: 8px;
   --strelit-shell-font-size: 13px;
   --strelit-shell-status-font-size: 12px;
-  --strelit-shell-bg: var(--strelit-surface-bg, transparent);
-  --strelit-shell-fg: var(--strelit-content-color, inherit);
+  --strelit-shell-bg: transparent;
+  --strelit-shell-fg: inherit;
   --strelit-shell-border-color: var(--strelit-transition-border-color, #555555);
   --strelit-shell-hover-bg: rgba(128, 128, 128, 0.16);
   --strelit-shell-active-bg: var(--strelit-tab-focused-bg, #354be3);
@@ -95,7 +95,7 @@
   --strelit-close-tab-size: 9px;
   --strelit-splitter-size: 3px;
   --strelit-shell-header-height: 32px;
-  --strelit-shell-rail-width: 40px;
+  --strelit-shell-rail-width: 44px;
   --strelit-shell-status-height: 20px;
   --strelit-shell-padding-x: 8px;
   --strelit-shell-gap: 4px;
@@ -890,6 +890,11 @@
   color: var(--strelit-shell-active-fg, #ffffff);
 }
 
+.strelit-activity-rail__item--active:focus-visible {
+  outline: 2px solid var(--strelit-shell-active-fg, #ffffff);
+  outline-offset: -3px;
+}
+
 .strelit-activity-rail__item:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -912,16 +917,16 @@
 
 .strelit-activity-rail__badge {
   position: absolute;
-  top: 2px;
-  right: 2px;
-  min-width: 14px;
-  height: 14px;
+  top: 1px;
+  right: 1px;
+  min-width: 12px;
+  height: 12px;
   padding: 0 3px;
   border-radius: 999px;
   background: var(--strelit-shell-badge-bg, #354be3);
   color: var(--strelit-shell-badge-fg, #ffffff);
-  font-size: 10px;
-  line-height: 14px;
+  font-size: 8px;
+  line-height: 12px;
   text-align: center;
   box-sizing: border-box;
 }

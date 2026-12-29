@@ -351,7 +351,9 @@ export class StrelitActivityRail {
       this.setItems(options.items);
     }
     if (options.activeId !== undefined) {
-      this.setActive(options.activeId);
+      if (!this.setActive(options.activeId)) {
+        this.setActive(undefined);
+      }
     }
   }
 
@@ -380,20 +382,26 @@ export class StrelitActivityRail {
   /** Replaces all rail items and refreshes active state and roving tabindex. */
   public setItems(items: readonly StrelitActivityRailItem[]): void {
     if (this._destroyed) return;
-    this._list.replaceChildren();
-    this._entries.clear();
-    this._order.length = 0;
-
-    let initialActive: string | undefined;
+    const validated: StrelitActivityRailItem[] = [];
+    const seenIds = new Set<string>();
     for (const raw of items) {
       const item: StrelitActivityRailItem = { ...raw };
       if (!item.id.trim()) {
         throw new Error('Activity rail item id must be non-empty.');
       }
-      if (this._entries.has(item.id)) {
+      if (seenIds.has(item.id)) {
         throw new Error(`Duplicate activity rail item id "${item.id}".`);
       }
+      seenIds.add(item.id);
+      validated.push(item);
+    }
 
+    this._list.replaceChildren();
+    this._entries.clear();
+    this._order.length = 0;
+
+    let initialActive: string | undefined;
+    for (const item of validated) {
       const button = this._doc.createElement('button');
       button.type = 'button';
       button.className = 'strelit-activity-rail__item';

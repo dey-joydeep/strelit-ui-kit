@@ -195,16 +195,148 @@ describe('App Shell primitives', () => {
       rail.destroy();
     });
 
-    it('rejects duplicate or empty item ids', () => {
-      const rail = new StrelitActivityRail();
-      expect(() => rail.setItems([{ id: '  ', label: 'Bad' }])).toThrow();
+    it('rejects duplicate or empty item ids atomically without mutating prior state', () => {
+      const rail = new StrelitActivityRail({
+        items: [
+          { id: 'files', label: 'Files', icon: 'F', active: true },
+          { id: 'search', label: 'Search', icon: 'S' },
+        ],
+      });
+
+      expect(() =>
+        rail.setItems([
+          { id: 'new', label: 'New' },
+          { id: '  ', label: 'Bad' },
+        ]),
+      ).toThrow('Activity rail item id must be non-empty.');
+      expect(rail.activeId).toBe('files');
+      expect(rail.getItems().map((item) => item.id)).toEqual([
+        'files',
+        'search',
+      ]);
+
       expect(() =>
         rail.setItems([
           { id: 'dup', label: 'One' },
           { id: 'dup', label: 'Two' },
         ]),
-      ).toThrow();
+      ).toThrow('Duplicate activity rail item id "dup".');
+      expect(rail.activeId).toBe('files');
+      expect(rail.getItems().map((item) => item.id)).toEqual([
+        'files',
+        'search',
+      ]);
+
       rail.destroy();
+    });
+
+    it('supports ariaCurrent overrides, fallback labels, snapshots, activeId precedence, and edge-case no-ops', () => {
+      const onSelect = vi.fn();
+      const rail = new StrelitActivityRail({
+        items: [
+          { id: 'first', label: 'First', active: true, ariaCurrent: false },
+          { id: 'second', label: 'Second', ariaCurrent: 'step' },
+          { id: 'third', label: 'Third', disabled: true },
+        ],
+        activeId: 'second',
+        onSelect,
+      });
+      document.body.appendChild(rail.element);
+
+      // Constructor activeId overrides item-level active: true
+      expect(rail.activeId).toBe('second');
+      const firstBtn = rail.element.querySelector<HTMLButtonElement>(
+        'button[data-item-id="first"]',
+      )!;
+      const secondBtn = rail.element.querySelector<HTMLButtonElement>(
+        'button[data-item-id="second"]',
+      )!;
+      // Fallback label rendered when icon is omitted
+      expect(
+        firstBtn.querySelector('.strelit-activity-rail__label')?.textContent,
+      ).toBe('First');
+      // Custom ariaCurrent token
+      expect(secondBtn.getAttribute('aria-current')).toBe('step');
+
+      // ariaCurrent: false omits aria-current when active
+      expect(rail.setActive('first')).toBe(true);
+      expect(firstBtn.getAttribute('aria-current')).toBeNull();
+      expect(firstBtn.getAttribute('aria-pressed')).toBe('true');
+
+      // getItems() returns a shallow snapshot
+      const snapshot = rail.getItems() as Array<{
+        id: string;
+        label: string;
+        active?: boolean;
+      }>;
+      snapshot[0].label = 'Mutated';
+      expect(rail.getItems()[0].label).toBe('First');
+      expect(rail.getItems()[0].active).toBe(true);
+      expect(rail.getItems()[1].active).toBe(false);
+
+      // Missing-id returns false for setBadge / setDisabled
+      expect(rail.setBadge('missing', 1)).toBe(false);
+      expect(rail.setDisabled('missing', true)).toBe(false);
+
+      // Spacebar key activates focused item
+      secondBtn.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Spacebar',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      expect(rail.activeId).toBe('second');
+      expect(onSelect).toHaveBeenCalledTimes(1);
+
+      // Invalid/disabled constructor activeId clears item-level active
+      const railInvalidActive = new StrelitActivityRail({
+        items: [
+          { id: 'a', label: 'A', active: true },
+          { id: 'b', label: 'B', disabled: true },
+        ],
+        activeId: 'b',
+      });
+      expect(railInvalidActive.activeId).toBeUndefined();
+      railInvalidActive.destroy();
+
+      const railMissingActive = new StrelitActivityRail({
+        items: [{ id: 'a', label: 'A', active: true }],
+        activeId: 'missing',
+      });
+      expect(railMissingActive.activeId).toBeUndefined();
+      railMissingActive.destroy();
+
+      // Keyboard navigation when all items are disabled is a no-op
+      const disabledRail = new StrelitActivityRail({
+        items: [
+          { id: 'd1', label: 'D1', disabled: true },
+          { id: 'd2', label: 'D2', disabled: true },
+        ],
+      });
+      document.body.appendChild(disabledRail.element);
+      const d1 = disabledRail.element.querySelector<HTMLButtonElement>(
+        'button[data-item-id="d1"]',
+      )!;
+      d1.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'ArrowDown',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      expect(disabledRail.activeId).toBeUndefined();
+      disabledRail.destroy();
+
+      // Post-destroy no-ops
+      rail.destroy();
+      rail.setPosition('right');
+      expect(rail.position).toBe('left');
+      expect(rail.setActive('first')).toBe(false);
+      expect(rail.setBadge('first', 9)).toBe(false);
+      expect(rail.setDisabled('first', true)).toBe(false);
+      rail.setItems([{ id: 'after', label: 'After' }]);
+      expect(rail.getItems()).toEqual([]);
     });
   });
 
@@ -248,6 +380,33 @@ describe('App Shell primitives', () => {
       expect(statusBar.isDestroyed).toBe(true);
       expect(statusBar.element.isConnected).toBe(false);
       statusBar.destroy();
+    });
+
+    it('rejects empty item ids, clears tracked items on setSlot, and no-ops after destroy', () => {
+      const statusBar = new StrelitStatusBar({
+        items: [
+          { id: 'branch', content: 'main', slot: 'start' },
+          { id: 'encoding', content: 'UTF-8', slot: 'end' },
+        ],
+      });
+
+      expect(() => statusBar.setItem({ id: '   ', content: 'Bad' })).toThrow(
+        'Status bar item id must be non-empty.',
+      );
+
+      // setSlot clears tracked keyed items only in that slot
+      statusBar.setSlot('start', 'Manual start');
+      expect(statusBar.hasItem('branch')).toBe(false);
+      expect(statusBar.hasItem('encoding')).toBe(true);
+      expect(statusBar.getSlot('start').textContent).toBe('Manual start');
+
+      statusBar.destroy();
+      // Post-destroy no-ops
+      statusBar.setItem({ id: 'after', content: 'ignored' });
+      expect(statusBar.hasItem('after')).toBe(false);
+      expect(statusBar.removeItem('encoding')).toBe(false);
+      statusBar.clearItems();
+      expect(statusBar.getSlot('start').childNodes.length).toBe(0);
     });
   });
 
@@ -320,6 +479,50 @@ describe('App Shell primitives', () => {
       expect(header.isDestroyed).toBe(false);
       expect(rail.isDestroyed).toBe(false);
       expect(statusBar.isDestroyed).toBe(false);
+
+      header.destroy();
+      rail.destroy();
+      statusBar.destroy();
+    });
+
+    it('supports dynamic mutators and preserves externally reparented content on destroy', () => {
+      const shell = new StrelitAppShell();
+      const header = new StrelitHeader({ start: 'H1' });
+      const rail = new StrelitActivityRail({
+        items: [{ id: 'a', label: 'A', icon: 'A' }],
+      });
+      const statusBar = new StrelitStatusBar({ start: 'S1' });
+      const content = document.createElement('div');
+      const otherHost = document.createElement('div');
+      document.body.appendChild(otherHost);
+
+      shell.setHeader(header);
+      shell.setActivityRail(rail);
+      shell.setStatusBar(statusBar);
+      shell.setContent(content);
+
+      expect(shell.element.contains(header.element)).toBe(true);
+      expect(shell.element.contains(rail.element)).toBe(true);
+      expect(shell.element.contains(statusBar.element)).toBe(true);
+      expect(shell.contentElement.contains(content)).toBe(true);
+
+      // Clear content via setContent(undefined) without destroying caller node
+      shell.setContent(undefined);
+      expect(shell.contentElement.contains(content)).toBe(false);
+
+      // Re-attach then reparent externally before destroy
+      shell.setContent(content);
+      otherHost.appendChild(content);
+
+      shell.setHeader(undefined);
+      shell.setActivityRail(undefined);
+      shell.setStatusBar(undefined);
+      expect(shell.element.contains(header.element)).toBe(false);
+      expect(shell.element.contains(rail.element)).toBe(false);
+      expect(shell.element.contains(statusBar.element)).toBe(false);
+
+      shell.destroy();
+      expect(otherHost.contains(content)).toBe(true);
 
       header.destroy();
       rail.destroy();
