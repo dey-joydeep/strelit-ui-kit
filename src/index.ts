@@ -24,6 +24,7 @@ export { ContentItem, type ContentItemArea } from './ts/items/content-item';
 export { RowOrColumn } from './ts/items/row-or-column';
 export { Stack } from './ts/items/stack';
 export * from './ts/layout-manager';
+export * from './ts/ui/overflow-toolbar';
 export * from './ts/utils/event-emitter';
 export * from './ts/utils/event-hub';
 export * from './ts/utils/i18n-strings';
@@ -34,7 +35,6 @@ export {
   type VirtualLayoutBindComponentEventHandler,
   type VirtualLayoutUnbindComponentEventHandler,
 } from './ts/virtual-layout';
-export * from './ts/ui/overflow-toolbar';
 export * from './ts/workspace/app-shell';
 export * from './ts/workspace/closed-panel-history';
 export * from './ts/workspace/command-registry';

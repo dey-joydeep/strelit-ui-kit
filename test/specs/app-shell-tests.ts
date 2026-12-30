@@ -528,5 +528,47 @@ describe('App Shell primitives', () => {
       rail.destroy();
       statusBar.destroy();
     });
+
+    it('ignores already-destroyed primitives passed to constructor or setters', () => {
+      const deadHeader = new StrelitHeader({ start: 'Dead header' });
+      const deadRail = new StrelitActivityRail({
+        items: [{ id: 'dead', label: 'Dead', icon: 'D' }],
+      });
+      const deadStatus = new StrelitStatusBar({ start: 'Dead status' });
+      deadHeader.destroy();
+      deadRail.destroy();
+      deadStatus.destroy();
+
+      const shell = new StrelitAppShell({
+        header: deadHeader,
+        activityRail: deadRail,
+        statusBar: deadStatus,
+      });
+      expect(shell.element.contains(deadHeader.element)).toBe(false);
+      expect(shell.element.contains(deadRail.element)).toBe(false);
+      expect(shell.element.contains(deadStatus.element)).toBe(false);
+
+      const liveHeader = new StrelitHeader({ start: 'Live header' });
+      const liveRail = new StrelitActivityRail({
+        items: [{ id: 'live', label: 'Live', icon: 'L' }],
+      });
+      const liveStatus = new StrelitStatusBar({ start: 'Live status' });
+      shell.setHeader(liveHeader);
+      shell.setActivityRail(liveRail);
+      shell.setStatusBar(liveStatus);
+
+      shell.setHeader(deadHeader);
+      shell.setActivityRail(deadRail);
+      shell.setStatusBar(deadStatus);
+
+      expect(shell.element.contains(liveHeader.element)).toBe(true);
+      expect(shell.element.contains(liveRail.element)).toBe(true);
+      expect(shell.element.contains(liveStatus.element)).toBe(true);
+      expect(shell.element.contains(deadHeader.element)).toBe(false);
+      expect(shell.element.contains(deadRail.element)).toBe(false);
+      expect(shell.element.contains(deadStatus.element)).toBe(false);
+
+      shell.destroy();
+    });
   });
 });

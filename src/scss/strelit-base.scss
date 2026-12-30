@@ -83,6 +83,10 @@ $height6: 15px; // Appears 1 time
   --strelit-shell-active-fg: #ffffff;
   --strelit-shell-badge-bg: var(--strelit-tab-focused-bg, #354be3);
   --strelit-shell-badge-fg: #ffffff;
+  --strelit-toolbar-menu-bg: #f4f4f4;
+  --strelit-toolbar-menu-fg: #1e1e1e;
+  --strelit-toolbar-menu-border-color: rgba(128, 128, 128, 0.35);
+  --strelit-toolbar-hover-bg: rgba(128, 128, 128, 0.14);
 }
 
 [data-strelit-density='compact'] {
@@ -932,6 +936,11 @@ $height6: 15px; // Appears 1 time
   box-sizing: border-box;
 }
 
+.strelit-activity-rail__item--active .strelit-activity-rail__badge {
+  border: 1px solid var(--strelit-shell-active-fg, #ffffff);
+  line-height: 10px;
+}
+
 .strelit-status-bar {
   grid-area: status;
   display: flex;
@@ -1004,7 +1013,7 @@ $height6: 15px; // Appears 1 time
   box-sizing: border-box;
 
   &:hover:not(:disabled) {
-    background: var(--strelit-tab-active-bg, rgba(128, 128, 128, 0.14));
+    background: var(--strelit-toolbar-hover-bg, rgba(128, 128, 128, 0.14));
   }
 
   &:focus-visible {
@@ -1044,10 +1053,10 @@ $height6: 15px; // Appears 1 time
   min-width: 140px;
   padding: 4px;
   border: 1px solid
-    var(--strelit-content-border-color, rgba(128, 128, 128, 0.35));
+    var(--strelit-toolbar-menu-border-color, rgba(128, 128, 128, 0.35));
   border-radius: 4px;
-  background: var(--strelit-surface-bg, #f4f4f4);
-  color: var(--strelit-tab-active-color, inherit);
+  background: var(--strelit-toolbar-menu-bg, #f4f4f4);
+  color: var(--strelit-toolbar-menu-fg, #1e1e1e);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
   box-sizing: border-box;
 
@@ -1075,7 +1084,7 @@ $height6: 15px; // Appears 1 time
 
   &:hover:not(:disabled),
   &:focus-visible {
-    background: var(--strelit-tab-active-bg, rgba(128, 128, 128, 0.14));
+    background: var(--strelit-toolbar-hover-bg, rgba(128, 128, 128, 0.14));
   }
 
   &:focus-visible {
