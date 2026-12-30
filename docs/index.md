@@ -123,6 +123,14 @@ A layout should normally resize to always fit within Strelit Layout's container 
 
 Strelit UI Kit supports opt-in `compact`, `comfortable`, and `spacious` density presets via `data-strelit-density`, with live runtime updates and custom-theme splitter tokens. [More](./styles/density-system.md)
 
+## App Shell Primitives
+
+Lightweight CSS grid shell (`StrelitAppShell`) with header (`StrelitHeader`), left or right activity rail (`StrelitActivityRail`), status bar (`StrelitStatusBar`), density propagation, and `--strelit-shell-*` tokens. [More](./workspace/app-shell.md)
+
+## Overflow-Aware Toolbar
+
+Zero-dependency toolbar (`StrelitOverflowToolbar`) that collapses lower-priority or rightmost actions into an accessible dropdown overflow menu with roving keyboard navigation. [More](./ui/overflow-toolbar.md)
+
 ## Component Focus
 
 Components can have focus. This is analagous to HTML elements having focus. Only one component can have focus at any time. [More](./component-focus/index.md)
