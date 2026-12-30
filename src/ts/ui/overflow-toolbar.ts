@@ -444,7 +444,6 @@ export class StrelitOverflowToolbar {
     }
 
     // Temporarily reveal all buttons for accurate measurement within one tick.
-    const prevMenuOpen = this._menuOpen;
     for (const button of this._itemButtons.values()) {
       button.hidden = false;
     }
@@ -502,9 +501,6 @@ export class StrelitOverflowToolbar {
       .map((item) => item.id);
 
     this.applyOverflow(nextOverflowIds);
-    if (prevMenuOpen && nextOverflowIds.length === 0) {
-      this.closeMenu(false);
-    }
   }
 
   /**
@@ -571,6 +567,7 @@ export class StrelitOverflowToolbar {
       this.appendButtonContent(btn, item);
       btn.addEventListener('click', (event) => {
         if (this._destroyed || item.disabled) return;
+        this.setRovingTabIndex(btn);
         this.activateItem(item, event, false);
       });
       this._itemButtons.set(item.id, btn);
@@ -689,7 +686,9 @@ export class StrelitOverflowToolbar {
       this.closeMenu(false);
     }
     item.onSelect?.(item, event);
-    this._onSelect?.(item, event);
+    if (!this._destroyed) {
+      this._onSelect?.(item, event);
+    }
   }
 
   private getFocusableBarControls(): HTMLButtonElement[] {

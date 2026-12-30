@@ -643,6 +643,40 @@ describe('StrelitOverflowToolbar', () => {
     updateSpy.mockClear();
     mockWidth(tb.element, 300);
     window.dispatchEvent(new Event('resize'));
+    expect(updateSpy).not.toHaveBeenCalled();
     expect(tb.getOverflowItems()).toEqual([]);
+  });
+
+  it('syncs roving tabIndex on inline mouse click and skips toolbar onSelect if item destroys toolbar', () => {
+    const globalSelect = vi.fn();
+    let tb!: StrelitOverflowToolbar;
+    tb = createToolbar(
+      [
+        { id: 'first', label: 'First' },
+        {
+          id: 'second',
+          label: 'Second',
+          onSelect: () => {
+            tb.destroy();
+          },
+        },
+      ],
+      { onSelect: globalSelect },
+    );
+
+    setupWidths(tb, 300);
+    const first = tb.element.querySelector<HTMLButtonElement>(
+      '[data-item-id="first"]',
+    )!;
+    const second = tb.element.querySelector<HTMLButtonElement>(
+      '[data-item-id="second"]',
+    )!;
+    assertRovingTabIndex(tb, first);
+
+    second.click();
+    expect(second.tabIndex).toBe(0);
+    expect(first.tabIndex).toBe(-1);
+    expect(tb.element.isConnected).toBe(false);
+    expect(globalSelect).not.toHaveBeenCalled();
   });
 });

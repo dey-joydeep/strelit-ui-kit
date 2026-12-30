@@ -813,7 +813,9 @@ export class StrelitAppShell {
 
   /** Attaches or detaches the header primitive. */
   public setHeader(header: StrelitHeader | undefined): void {
-    if (this._destroyed || this._header === header) return;
+    if (this._destroyed || header?.isDestroyed || this._header === header) {
+      return;
+    }
     this._header?.element.remove();
     this._header = header;
     if (header) {
@@ -823,7 +825,9 @@ export class StrelitAppShell {
 
   /** Attaches or detaches the activity rail primitive. */
   public setActivityRail(rail: StrelitActivityRail | undefined): void {
-    if (this._destroyed || this._activityRail === rail) return;
+    if (this._destroyed || rail?.isDestroyed || this._activityRail === rail) {
+      return;
+    }
     this._activityRail?.element.remove();
     this._activityRail = rail;
     if (rail) {
@@ -848,7 +852,13 @@ export class StrelitAppShell {
 
   /** Attaches or detaches the status bar primitive. */
   public setStatusBar(statusBar: StrelitStatusBar | undefined): void {
-    if (this._destroyed || this._statusBar === statusBar) return;
+    if (
+      this._destroyed ||
+      statusBar?.isDestroyed ||
+      this._statusBar === statusBar
+    ) {
+      return;
+    }
     this._statusBar?.element.remove();
     this._statusBar = statusBar;
     if (statusBar) {
